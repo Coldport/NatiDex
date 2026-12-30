@@ -8,14 +8,16 @@ installs what the Pi camera needs. Afterwards: python pi/deploy.py pi@hackberry.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
-from remote import explain, install_key, ssh_command
+from remote import explain, install_key, run_patiently, ssh_command
 
 CHECK = r"""
 echo "arch=$(uname -m)"
 echo "bits=$(getconf LONG_BIT)"
+echo "libc=$(getconf GNU_LIBC_VERSION 2>/dev/null)"
 echo "os=$(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")"
 echo "model=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)"
 echo "free_mb=$(df -Pm "$HOME" | awk 'NR==2 {print $4}')"
@@ -23,6 +25,7 @@ root="$HOME/.local/share/natidex"
 if [ -x "$root/app/natidex-pi" ]; then
   echo "version=$("$root/app/natidex-pi" --version 2>/dev/null)"
   echo "config=$(tr -d '\n' < "$root/config.json" 2>/dev/null)"
+  [ -f "$root/app/built-here" ] && echo "built_here=yes"
   pgrep -x natidex-pi >/dev/null && echo "running=yes"
   "$root/app/natidex-pi" cameras 2>/dev/null | grep -E '^(pi:|/dev/)' | sed 's/^/camera=/'
 fi
@@ -33,14 +36,22 @@ can_sudo() { sudo -n true 2>/dev/null; }
 install() { # what-it-is-for command package
   if command -v "$2" >/dev/null; then echo "$1: present"; return; fi
   echo "$1: installing"
-  [ -n "${updated:-}" ] || { can_sudo && sudo -n apt-get update -qq >/dev/null 2>&1; updated=1; }
-  if can_sudo && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$3" >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null; then
+    [ -n "${updated:-}" ] || { can_sudo && sudo -n apt-get update -qq >/dev/null 2>&1; updated=1; }
+    add="env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq"
+  elif command -v dnf >/dev/null; then add="dnf install -y -q"
+  else add="pacman -S --needed --noconfirm"; fi
+  if can_sudo && sudo -n $add "$3" >/dev/null 2>&1; then
     echo "$1: installed"
   else
-    echo "$1: could not be installed. On the Pi, run: sudo apt install $3"
+    echo "$1: could not be installed. Add the package $3 on the device yourself."
   fi
 }
-install "Pi camera support" rpicam-vid rpicam-apps
+if command -v rpicam-vid >/dev/null || grep -qa "Raspberry Pi" /proc/device-tree/model 2>/dev/null; then
+  install "Pi camera support" rpicam-vid rpicam-apps
+else
+  echo "Pi camera support: skipped, as this is not a Raspberry Pi. USB cameras work without it."
+fi
 install "Photo chooser" zenity zenity
 if ! id -nG | grep -qw video; then
   if can_sudo && sudo -n usermod -aG video "$(id -un)"; then
@@ -55,8 +66,7 @@ fi
 def check(target, port=22, identity=None):
     """What the Pi is and what it has. `state`: ready, password, changed, unreachable or unsupported."""
     try:
-        res = subprocess.run(ssh_command(target, port, identity, batch=True) + ["sh -s"], input=CHECK,
-                             capture_output=True, text=True, timeout=60)
+        res = run_patiently(ssh_command(target, port, identity, batch=True) + ["sh -s"], input=CHECK, timeout=60)
     except FileNotFoundError:
         return {"state": "unreachable", "message": "This computer has no ssh program. Install the OpenSSH client."}
     except subprocess.TimeoutExpired:
@@ -73,8 +83,13 @@ def check(target, port=22, identity=None):
         out["config"] = json.loads(info.get("config") or "{}")
     except ValueError:
         pass
-    if info.get("arch") != "aarch64" or info.get("bits") != "64":
-        out.update(state="unsupported", message="NatiDex needs the 64-bit version of Raspberry Pi OS.")
+    libc = re.fullmatch(r"glibc (\d+)\.(\d+)", info.get("libc", ""))
+    # The ready-made app is for 64-bit ARM, on systems at least as new as the one that builds it
+    out["prebuilt"] = info.get("arch") == "aarch64" and bool(libc) and (int(libc[1]), int(libc[2])) >= (2, 36)
+    out["built_here"] = info.get("built_here") == "yes"
+    if info.get("arch") not in ("aarch64", "x86_64") or info.get("bits") != "64" or not libc:
+        out.update(state="unsupported", message="NatiDex needs a 64-bit ARM or Intel/AMD Linux system, such as "
+                                                "64-bit Raspberry Pi OS, Debian, Ubuntu, Fedora or Arch.")
     elif info.get("free_mb", "").isdigit() and int(info["free_mb"]) < 700:
         out["message"] = f"Only {info['free_mb']} MB is free on the Pi. NatiDex needs about 700 MB."
     return out

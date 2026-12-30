@@ -52,7 +52,6 @@ enum Sheet {
 }
 
 struct App {
-    model: PathBuf,
     config: Config,
     camera: Camera,
     jobs: Sender<Job>,
@@ -163,7 +162,7 @@ fn plain(html: &str) -> String {
             (Some(t), _) => t.push(c),
         }
     }
-    for (from, to) in [("&nbsp;", " "), ("&#160;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
+    for (from, to) in [("&nbsp;", " "), ("&#160;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&"), (" ()", "")] {
         out = out.replace(from, to);
     }
     let lines: Vec<_> = out.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect();
@@ -205,10 +204,10 @@ impl App {
 
         let (jobs, todo) = channel::<Job>();
         let (outbox, inbox) = channel();
-        let (send, repaint, folder) = (outbox.clone(), ctx.clone(), model.clone());
+        let (send, repaint) = (outbox.clone(), ctx.clone());
         thread::spawn(move || {
             let say = |m| { let _ = send.send(m); repaint.request_repaint(); };
-            let mut engine = match Engine::load(&folder) {
+            let mut engine = match Engine::load(&model) {
                 Ok(e) => { say(Msg::Ready); e }
                 Err(e) => return say(Msg::Broken(format!("Could not load the model: {e}"))),
             };
@@ -218,7 +217,7 @@ impl App {
         });
 
         App {
-            model, config, camera, jobs, inbox, outbox, view: None, shown: 0, still: None, ready: false, live: false,
+            config, camera, jobs, inbox, outbox, view: None, shown: 0, still: None, ready: false, live: false,
             busy: false, choosing: false, turn: 0, next_live: Instant::now(), results: vec![], selected: 0, error: None,
             sheet: None, installed: modified(&stamp()),
         }
@@ -288,7 +287,7 @@ impl App {
 
     fn show_article(&mut self, ctx: &egui::Context) {
         let Some(prediction) = self.results.get(self.selected).cloned() else { return };
-        let wiki = self.model.join("wiki");
+        let wiki = home().join("wiki");
         let v: Value = std::fs::read(wiki.join(format!("{}.json", prediction.key))).ok()
             .and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let image = std::fs::read(wiki.join("img").join(format!("{}.jpg", prediction.key))).ok()
@@ -439,7 +438,7 @@ impl App {
         for (name, key, x, on, enabled) in buttons {
             let r = Rect::from_center_size(pos2(centre.x + x, y), vec2(wide, 52.0));
             let hit = ui.interact(r, ui.scope_id().with(name), Sense::click());
-            let fill = if on { GREEN } else if hit.hovered() { Color32::from_white_alpha(60) } else { Color32::from_white_alpha(36) };
+            let fill = if on { GREEN } else if hit.hovered() { Color32::from_rgba_unmultiplied(72, 72, 74, 235) } else { Color32::from_rgba_unmultiplied(44, 44, 46, 215) };
             let ink = if on { Color32::BLACK } else { WHITE }.gamma_multiply(if enabled { 1.0 } else { 0.4 });
             ui.painter().rect_filled(r, 26.0, fill);
             let label = ui.painter().layout_no_wrap(name.into(), bold(17.0), ink);
@@ -572,7 +571,8 @@ impl App {
                         }
                         for (name, value) in &a.facts {
                             ui.horizontal_top(|ui| {
-                                ui.add_sized([110.0, 22.0], egui::Label::new(egui::RichText::new(name).font(regular(17.0)).color(SOFT)).halign(egui::Align::LEFT));
+                                let (r, _) = ui.allocate_exact_size(vec2(100.0, 22.0), Sense::hover());
+                                line(ui, r.min, name, regular(17.0), SOFT, false, r.width());
                                 write(ui, value, regular(17.0), WHITE);
                             });
                         }
@@ -680,6 +680,6 @@ mod tests {
 
     #[test]
     fn strips_markup() {
-        assert_eq!(plain("<p class=\"x\">\n\n</p>\n<p>The <b>mallard</b> &amp; <i>Anas</i>\nduck</p><p>Two</p>"), "The mallard & Anas duck\n\nTwo");
+        assert_eq!(plain("<p class=\"x\">\n\n</p>\n<p>The <b>mallard</b> (<span></span>) &amp; <i>Anas</i>\nduck</p><p>Two</p>"), "The mallard & Anas duck\n\nTwo");
     }
 }

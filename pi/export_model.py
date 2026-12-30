@@ -1,10 +1,11 @@
 """Export a trained checkpoint to the bundle the Pi runs: pi/dist/model.tar.gz
 
-    python pi/export_model.py [--checkpoint best_model.pth] [--no-wiki]
+    python pi/export_model.py [--checkpoint best_model.pth]
 
 Run this on the training PC. deploy.py also calls it when the checkpoint changes.
 """
 import argparse
+import contextlib
 import datetime
 import gzip
 import hashlib
@@ -43,7 +44,39 @@ def bundled_checkpoint():
         return None
 
 
-def export(checkpoint, wiki=True):
+@contextlib.contextmanager
+def packed(path):
+    """A .tar.gz without timestamps, so unchanged contents give an unchanged file."""
+    with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", filename="", mtime=0, compresslevel=3) as gz, \
+            tarfile.open(fileobj=gz, mode="w") as tar:
+        yield tar
+
+
+def add(tar, name, data):
+    info = tarfile.TarInfo(name)
+    info.size, info.mode = len(data), 0o644
+    tar.addfile(info, io.BytesIO(data))
+
+
+def pack_articles():
+    """Bundle the offline Wikipedia articles. Separate from the model, as new ones arrive often."""
+    DIST.mkdir(exist_ok=True)
+    wiki, count = ROOT / "wiki", 0
+    with packed(DIST / "wiki.tar.gz") as tar:
+        for page in sorted(wiki.glob("*.json")):
+            if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*", page.stem):
+                continue
+            add(tar, f"wiki/{page.name}", page.read_bytes())
+            count += 1
+            img = wiki / "img" / f"{page.stem}.jpg"
+            if img.is_file():
+                add(tar, f"wiki/img/{img.name}", img.read_bytes())
+        if not count:
+            add(tar, "wiki/none", b"")
+    return count
+
+
+def export(checkpoint):
     sys.path.insert(0, str(ROOT))
     os.environ["ORT_DISABLE_TELEMETRY"] = "1"  # ONNX Runtime reports usage otherwise
     try:
@@ -91,44 +124,25 @@ def export(checkpoint, wiki=True):
                     "checkpoint_sha256": sha256(checkpoint)}
         species = set(labels.values())
         archive = Path(tmp, "model.tar.gz")
-        # mtime=0 throughout: an unchanged model gives an unchanged archive body
-        with open(archive, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, compresslevel=3) as gz, \
-                tarfile.open(fileobj=gz, mode="w") as tar:
-            def add(name, data):
-                info = tarfile.TarInfo(f"model/{name}")
-                info.size, info.mode = len(data), 0o644
-                tar.addfile(info, io.BytesIO(data))
-
-            add("manifest.json", json.dumps(manifest, indent=2).encode())
-            add("class_labels.json", json.dumps(labels).encode())
+        with packed(archive) as tar:
+            add(tar, "model/manifest.json", json.dumps(manifest, indent=2).encode())
+            add(tar, "model/class_labels.json", json.dumps(labels).encode())
             names = ROOT / "common_names.json"
             if names.is_file():
                 common = json.loads(names.read_text(encoding="utf-8"))
-                add("common_names.json", json.dumps({k: v for k, v in common.items() if k in species}).encode())
-            add("model.onnx", onnx_path.read_bytes())
-            count = 0
-            if wiki:
-                for name in sorted(species):
-                    if not re.fullmatch(r"[A-Za-z0-9_.\-]+", name):
-                        continue
-                    page, img = ROOT / "wiki" / f"{name}.json", ROOT / "wiki" / "img" / f"{name}.jpg"
-                    if page.is_file():
-                        add(f"wiki/{name}.json", page.read_bytes())
-                        count += 1
-                        if img.is_file():
-                            add(f"wiki/img/{name}.jpg", img.read_bytes())
+                add(tar, "model/common_names.json", json.dumps({k: v for k, v in common.items() if k in species}).encode())
+            add(tar, "model/model.onnx", onnx_path.read_bytes())
         out = DIST / "model.tar.gz"
         out.write_bytes(archive.read_bytes())
         (DIST / "model.json").write_text(json.dumps(manifest, indent=2))
-    print(f"Wrote {out} ({out.stat().st_size / 1e6:.0f} MB, {n} species, {count} offline articles)")
+    print(f"Wrote {out} ({out.stat().st_size / 1e6:.0f} MB, {n} species)")
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--checkpoint", type=Path)
-    p.add_argument("--no-wiki", action="store_true", help="leave out offline Wikipedia articles")
     a = p.parse_args()
     ck = a.checkpoint or find_checkpoint()
     if not ck or not ck.is_file():
         sys.exit("No checkpoint found. Train a model first.")
-    export(ck, not a.no_wiki)
+    export(ck)

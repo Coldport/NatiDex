@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 # A key used only for the Pi, made by setup_pi.py. It has no passphrase, so updates can run
@@ -34,6 +35,8 @@ def explain(stderr):
                            "run: ssh-keygen -R <address>, then connect again.")
     if "permission denied" in text or "too many authentication failures" in text:
         return "password", "This Pi needs its password once."
+    if "connection closed by" in text or "connection reset by" in text or "not allowed at this time" in text:
+        return "paused", "The Pi is not accepting connections right now. Wait a minute, then try again."
     if "could not resolve" in text or "name or service not known" in text or "nodename nor servname" in text:
         return "unreachable", "No device with that name was found. Check the name, or use the Pi's IP address."
     if "connection refused" in text:
@@ -42,6 +45,18 @@ def explain(stderr):
         return "unreachable", "The Pi did not answer. Check that it is on and on the same network."
     lines = [line for line in stderr.strip().splitlines() if line.strip()]
     return "unreachable", lines[-1] if lines else "The connection failed."
+
+
+def run_patiently(cmd, **kwargs):
+    """subprocess.run for ssh. Newer Pis turn a computer away for up to a minute after a
+    wrong password, so wait that out rather than reporting the Pi as unreachable."""
+    for attempt in range(8):
+        res = subprocess.run(cmd, capture_output=True, text=True, **kwargs)
+        if res.returncode != 255 or explain(res.stderr)[0] != "paused" or attempt == 7:
+            return res
+        if attempt == 0:
+            print("The Pi is pausing sign-ins for a moment. Waiting", file=sys.stderr, flush=True)
+        time.sleep(8)
 
 
 def make_key():
@@ -78,7 +93,7 @@ def install_key(target, port, password=None):
             helper.chmod(0o700)
         env.update(NATIDEX_SSH_PASSWORD=password, SSH_ASKPASS=str(helper), SSH_ASKPASS_REQUIRE="force")
         env.setdefault("DISPLAY", ":0")
-        res = subprocess.run(cmd, input=public + "\n", capture_output=True, text=True, env=env)
+        res = run_patiently(cmd, input=public + "\n", env=env)
     if res.returncode == 0:
         return None
     state, message = explain(res.stderr)

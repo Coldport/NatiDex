@@ -6,10 +6,11 @@ SRC=$(cd "$(dirname "$0")" && pwd)
 ROOT=${NATIDEX_HOME:-$HOME/.local/share/natidex}
 export NATIDEX_HOME="$ROOT"
 
-if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != aarch64 ] || [ "$(getconf LONG_BIT)" != 64 ]; then
-  echo "NatiDex needs 64-bit Raspberry Pi OS on a Raspberry Pi." >&2
-  exit 1
-fi
+case "$(uname -s) $(uname -m) $(getconf LONG_BIT)" in
+  "Linux aarch64 64") APP=natidex-pi-linux-arm64.tar.gz ;;
+  "Linux x86_64 64") APP=natidex-pi-linux-x64.tar.gz ;;
+  *) echo "NatiDex needs a 64-bit ARM or Intel/AMD Linux system." >&2; exit 1 ;;
+esac
 
 mkdir -p "$ROOT"
 STAGE=$(mktemp -d "$ROOT/.stage.XXXXXX")
@@ -27,12 +28,13 @@ stage() { # component archive
   tar -xzf "$archive" -C "$STAGE" --no-same-owner
   echo "$sum" > "$STAGE/$1/.sha256"
 }
-stage app natidex-pi-linux-arm64.tar.gz
+stage app "$APP"
 stage model model.tar.gz
+stage wiki wiki.tar.gz
 
 app="$ROOT/app"; [ ! -d "$STAGE/app" ] || app="$STAGE/app"
 model="$ROOT/model"; [ ! -d "$STAGE/model" ] || model="$STAGE/model"
-[ -x "$app/natidex-pi" ] || { echo "Missing natidex-pi-linux-arm64.tar.gz" >&2; exit 1; }
+[ -x "$app/natidex-pi" ] || { echo "Missing $APP" >&2; exit 1; }
 [ -f "$model/model.onnx" ] || { echo "Missing model.tar.gz" >&2; exit 1; }
 
 # Prove the new version works on this machine before replacing the old one.
@@ -40,7 +42,7 @@ if [ -d "$STAGE/app" ] || [ -d "$STAGE/model" ]; then
   "$app/natidex-pi" check --model "$model" || { echo "Check failed; nothing was changed." >&2; exit 1; }
 fi
 
-for part in app model; do
+for part in app model wiki; do
   if [ -d "$STAGE/$part" ]; then
     [ ! -d "$ROOT/$part" ] || mv "$ROOT/$part" "$STAGE/$part.old"
     mv "$STAGE/$part" "$ROOT/$part"

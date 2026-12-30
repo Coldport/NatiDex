@@ -70,7 +70,8 @@ fn run() -> Res<()> {
         Some("identify") => {
             let mut engine = Engine::load(&model)?;
             if rest.is_empty() {
-                print(&engine.predict(&from_camera()?, 5)?);
+                let photo = from_camera()?;
+                print(&engine.predict(&photo, 5)?);
             }
             for path in rest {
                 let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
