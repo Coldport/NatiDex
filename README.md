@@ -10,6 +10,7 @@ A local species identification app powered by a custom-trained EfficientNet-B4 m
 - **GPU-accelerated training** — EfficientNet-B4 backbone with a deep 4-layer classifier head, mixed-precision (AMP), TF32, channels-last layout, cosine LR scheduling, and early stopping
 - **Live training dashboard** — real-time loss/accuracy charts, GPU/CPU load meters, and per-epoch metrics streamed over WebSocket
 - **Species identification** — upload a photo and get top-K predictions with confidence scores
+- **Raspberry Pi deployment** — run the trained model on a Pi with a USB or Pi camera, installed and updated over SSH or locally ([pi/README.md](pi/README.md))
 - **Offline Wikipedia cards** — species descriptions, facts (venomous, dangerous, size, mass, speed, lifespan, habitat), and thumbnail images cached locally
 
 ---
@@ -17,7 +18,10 @@ A local species identification app powered by a custom-trained EfficientNet-B4 m
 ## Requirements
 
 - Python 3.11+
-- NVIDIA GPU with CUDA 12.x (tested on RTX 5080)
+- For training, one of:
+  - NVIDIA GPU with CUDA 12.x (tested on RTX 5080) — fastest
+  - Apple silicon Mac (tested on M3 Pro) — used automatically, much slower
+  - CPU — works, but only practical for very small datasets
 - ~20 GB free disk space for a typical 400-species dataset
 
 ---
@@ -73,20 +77,24 @@ The server runs on port **8000** by default.
 
 ### Step 1 — Download dataset
 
-In the UI, go to the **Download** tab and configure:
+Under **Download photos**, configure:
 
 | Setting | Default | Description |
 |---|---|---|
 | Species limit | 400 | Total number of species to collect (split evenly between animals and plants) |
-| Photos per species | 50 | Number of research-grade photos per species |
+| Photos of each species | 50 | Number of research-grade photos per species |
+| Seconds between photos | 0 | Seconds to pause between photos, to pace the download |
+| Save photos to | `data` | Any directory; relative paths start at the project folder. Each directory keeps its own resume state |
 
 Click **Start Download**. Progress is shown live per-species and overall.
+
+**Speed:** photos download several at a time, held just under iNaturalist's limits of 5 GB an hour and 24 GB a day, since going over can get you blocked. If the daily limit is reached, the download waits and continues by itself.
 
 **Resume support:** if the download is interrupted, restart it with the same settings — it will load the species list from `download_state.json` and jump straight to where it stopped without re-fetching anything from the API.
 
 ### Step 2 — Train
 
-Go to the **Train** tab and click **Start Training**. Training runs in two phases:
+Under **Train model**, choose the folder to train on (**Train on photos in**, default `data`), and click **Start Training**. The directory needs one subfolder of images per species. Training runs in two phases:
 
 | Phase | What trains | Epochs |
 |---|---|---|
@@ -99,7 +107,7 @@ You can **Pause** and **Resume** training at any time without losing progress.
 
 ### Step 3 — Identify
 
-Go to the **Identify** tab, upload a photo, and get the top predictions ranked by confidence.
+Under **Identify a species**, choose a photo, and get the top predictions ranked by confidence.
 
 ---
 
@@ -124,13 +132,18 @@ Go to the **Identify** tab, upload a photo, and get the top predictions ranked b
 ```
 NatiDex/
 ├── server.py              # FastAPI server — all HTTP + WebSocket endpoints
-├── main.py                # (legacy) headless CLI entry point
+├── main.py                # Starts the web app (same as server.py)
 ├── requirements.txt       # Python dependencies
 │
 ├── LIB/
 │   ├── train.py           # Model definition, training loop, GPU setup
 │   ├── downloader.py      # iNaturalist photo downloader + Wikipedia fetcher
-│   └── infer.py           # Inference: loads model, runs prediction
+│   ├── infer.py           # Inference: loads model, runs prediction
+│   ├── fast_loader.py     # Feeds training from the C++ library
+│   ├── folder_dialog.py   # Opens the system folder window
+│   └── native/imageops.cpp
+│
+├── pi/                    # Raspberry Pi app (Rust), its build, and setup and deployment over SSH
 │
 ├── ui/
 │   └── index.html         # React-based single-page web UI
@@ -162,11 +175,14 @@ All endpoints are served at `http://localhost:8000`.
 |---|---|---|
 | `GET` | `/status` | Full server state (training progress, download progress) |
 | `WS` | `/ws` | WebSocket — receives all live update events |
-| `POST` | `/train/start` | Start training |
+| `GET` | `/dataset/inspect` | Count the species folders in a directory (`path` query param) |
+| `POST` | `/dataset/choose` | Open this computer's own folder window and return the choice (only from the computer running the server) |
+| `GET` | `/dataset/browse` | List the folders in a directory, for the folder picker (only from the computer running the server) |
+| `POST` | `/train/start` | Start training (optional `data_dir` in body) |
 | `POST` | `/train/pause` | Pause training |
 | `POST` | `/train/resume` | Resume training |
 | `POST` | `/train/stop` | Stop training |
-| `POST` | `/download/start` | Start download (`species_limit`, `photos_per_species` in body) |
+| `POST` | `/download/start` | Start download (`animal_limit`, `plant_limit`, `photos_per_species`, `data_dir`, `photo_delay` in body) |
 | `POST` | `/download/stop` | Stop download |
 | `POST` | `/infer` | Identify species from uploaded image (`multipart/form-data`, `top_k` query param) |
 | `GET` | `/wiki_data/{species}` | Offline Wikipedia JSON for a species |
@@ -182,5 +198,5 @@ All endpoints are served at `http://localhost:8000`.
 - TF32 is enabled automatically on Ampere and Blackwell GPUs — gives roughly 2-3× conv/matmul throughput over FP32 with no accuracy loss
 - Channels-last (NHWC) memory format is used for both the model and input tensors, which is natively faster for NVIDIA convolution kernels
 - AMP (automatic mixed precision) keeps most of the model in FP16/BF16 during the forward pass
-- If you run out of VRAM, reduce `batch_size` in `train.py` (currently 256)
-- The DataLoader uses 8 workers with `persistent_workers=True` and `prefetch_factor=4` to keep the GPU fed
+- If you run out of VRAM, reduce `batch_size` in `train.py` (256 on NVIDIA; 16 to 64 on a Mac, chosen from its memory)
+- Photos are decoded, resized and augmented by a small C++ library (`LIB/native/imageops.cpp`) on all but two CPU cores. It compiles itself the first time you train, and needs a compiler: Xcode command line tools on a Mac, `g++` on Linux, or `pip install ziglang` on any system including Windows. Without one, training uses a slower Python loader

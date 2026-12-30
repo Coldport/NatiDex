@@ -1,14 +1,18 @@
-from LIB.downloader import download_species_dataset
-from LIB.train import train_species_classifier
+"""Starts the NatiDex web app. Same as running server.py."""
+import os
+
 
 def main():
-    # 1. Download: 200 animal species + 200 plant species (50 photos each)
-    print("=== STARTING SPECIES DATASET COLLECTION ===")
-    download_species_dataset(total_target=1000000, species_limit=5000, photos_per_species=100)
+    # The app uses paths relative to the project folder (models, data, ui)
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-    # 2. Train: Automatically detects number of species based on folders
-    print("\n=== STARTING MULTI-SPECIES TRAINING ===")
-    train_species_classifier(data_dir="data")
+    import uvicorn
+    from server import app
 
+    print("NatiDex: open http://localhost:8000 in your browser (Ctrl+C to stop)")
+    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+
+# Guarded because training's data-loading workers re-import this file on Windows and macOS
 if __name__ == "__main__":
     main()

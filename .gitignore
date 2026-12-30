@@ -213,3 +213,5 @@ best_model.pth
 class_labels.json
 common_names.json
 download_state.json
+download_usage.json
+pi/app/target/

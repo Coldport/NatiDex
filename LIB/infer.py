@@ -1,5 +1,6 @@
 import io
 import json
+import threading
 
 import numpy as np
 import torch
@@ -11,6 +12,7 @@ from PIL import Image
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 _model  = None
+_load_lock = threading.Lock()
 _labels: dict[str, str] = {}
 _common: dict[str, str] = {}
 
@@ -47,6 +49,10 @@ def _build_model(num_classes: int) -> nn.Module:
     return m
 
 
+class LabelMismatch(Exception):
+    """class_labels.json belongs to a different training run than the model."""
+
+
 def _load():
     global _model, _labels, _common
     if _model is not None:
@@ -66,8 +72,15 @@ def _load():
     m = _build_model(num_classes)
     m.load_state_dict(ckpt["state_dict"])
 
-    with open("class_labels.json") as f:
-        _labels = json.load(f)
+    if "classes" in ckpt:
+        _labels = {str(i): name for i, name in enumerate(ckpt["classes"])}
+    else:  # checkpoints saved before class names were stored inside them
+        with open("class_labels.json") as f:
+            _labels = json.load(f)
+        if len(_labels) != num_classes:
+            raise LabelMismatch(f"The model knows {num_classes} species but class_labels.json lists "
+                                f"{len(_labels)}, so its names are unknown. Restore the matching "
+                                f"class_labels.json, or finish training a new model.")
 
     m.to(device, memory_format=torch.channels_last).eval()
     _model = m
@@ -79,7 +92,8 @@ def predict(image_bytes: bytes, top_k: int = 5) -> list[dict]:
       [{"species": "Homo sapiens", "common_name": "Human", "confidence": 0.94}, ...]
     """
     global _common
-    _load()
+    with _load_lock:
+        _load()
     try:
         with open("common_names.json", encoding="utf-8") as f:
             _common = json.load(f)

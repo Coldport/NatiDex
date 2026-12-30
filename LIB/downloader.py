@@ -3,6 +3,8 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
 import requests
 from html.parser import HTMLParser
 from pyinaturalist import get_observation_species_counts, get_observations
@@ -287,6 +289,16 @@ def _fetch_wiki(name: str, wiki_dir: str, force: bool = False) -> None:
 _STATE_FILE = "download_state.json"
 
 
+def _state_path(data_dir):
+    """Resume state lives with its dataset, so each directory resumes on its own.
+
+    The default "data" directory keeps using the original file in the project root.
+    """
+    if os.path.abspath(data_dir) == os.path.abspath("data"):
+        return _STATE_FILE
+    return os.path.join(data_dir, _STATE_FILE)
+
+
 class DownloadController:
     def __init__(self):
         self._stop = threading.Event()
@@ -298,21 +310,27 @@ class DownloadController:
     def stop(self):
         self._stop.set()
 
-    def start(self, on_update, animal_limit=1250, plant_limit=1250, photos_per_species=50, data_dir="data"):
+    def start(self, on_update, animal_limit=1250, plant_limit=1250, photos_per_species=50, data_dir="data",
+              photo_delay=0.0):
         self._running = True
         self._stop.clear()
         try:
-            _download(on_update, self._stop, animal_limit, plant_limit, photos_per_species, data_dir)
+            _download(on_update, self._stop, animal_limit, plant_limit, photos_per_species, data_dir,
+                      photo_delay)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            on_update({"type": "download_status", "status": "error", "message": str(e)})
         finally:
             self._running = False
 
 
-def _load_state(animal_limit, plant_limit, photos_per_species):
+def _load_state(state_file, animal_limit, plant_limit, photos_per_species):
     """Load saved download state if it exists and matches current params."""
-    if not os.path.exists(_STATE_FILE):
+    if not os.path.exists(state_file):
         return None
     try:
-        with open(_STATE_FILE, encoding="utf-8") as f:
+        with open(state_file, encoding="utf-8") as f:
             state = json.load(f)
         if (state.get("animal_limit") == animal_limit and
                 state.get("plant_limit") == plant_limit and
@@ -323,15 +341,132 @@ def _load_state(animal_limit, plant_limit, photos_per_species):
     return None
 
 
-def _save_state(state):
+def _save_state(state_file, state):
     try:
-        with open(_STATE_FILE, "w", encoding="utf-8") as f:
+        with open(state_file, "w", encoding="utf-8") as f:
             json.dump(state, f, ensure_ascii=False)
     except Exception:
         pass
 
 
-def _download(on_update, stop_event, animal_limit, plant_limit, photos_per_species, data_dir):
+# ── Photo downloads ──────────────────────────────────────────────────
+# iNaturalist asks for less than 5 GB of photos an hour and 24 GB a day, and may block
+# anyone over that for good. Stay a little under both, however many run at once.
+_PARALLEL       = 8
+_BYTES_PER_HOUR = 4.5e9
+_BYTES_PER_DAY  = 22e9
+_USAGE_FILE     = "download_usage.json"   # survives restarts, so the daily total stays right
+
+
+class _Pacer:
+    """Spaces out photo downloads to respect the limits and the chosen pause."""
+
+    def __init__(self, stop_event, gap=0.0, on_wait=None):
+        self._stop, self._gap, self._on_wait = stop_event, gap, on_wait
+        self._lock = threading.Lock()
+        self._next = 0.0
+        self._size = 110e3                # average photo; updated as they arrive
+        self._hours = {}
+        try:
+            with open(_USAGE_FILE, encoding="utf-8") as f:
+                self._hours = {int(k): float(v) for k, v in json.load(f).items()}
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def _today(self):
+        now = int(time.time() // 3600)
+        self._hours = {h: b for h, b in self._hours.items() if h > now - 24}
+        return sum(self._hours.values())
+
+    def wait_turn(self):
+        """Block until the next photo may start. False if the download was stopped."""
+        told = False
+        while not self._stop.is_set():
+            with self._lock:
+                if self._today() < _BYTES_PER_DAY:
+                    now = time.monotonic()
+                    start = max(now, self._next)
+                    self._next = start + max(self._gap, self._size / (_BYTES_PER_HOUR / 3600))
+                    break
+            if not told and self._on_wait:
+                self._on_wait()
+                told = True
+            self._stop.wait(60)
+        else:
+            return False
+        return not self._stop.wait(max(0.0, start - time.monotonic()))
+
+    def used(self, size):
+        with self._lock:
+            hour = int(time.time() // 3600)
+            self._hours[hour] = self._hours.get(hour, 0) + size
+            self._size += (size - self._size) * 0.02
+
+    def back_off(self, seconds):
+        with self._lock:
+            self._next = max(self._next, time.monotonic() + seconds)
+
+    def save(self):
+        with self._lock:
+            self._today()
+            try:
+                with open(_USAGE_FILE, "w", encoding="utf-8") as f:
+                    json.dump(self._hours, f)
+            except OSError:
+                pass
+
+
+def _count_photos(folder):
+    try:
+        return sum(1 for f in os.listdir(folder) if f.endswith(".jpg") and not f.startswith("._"))
+    except OSError:
+        return 0
+
+
+def _fetch_photo(session, pacer, url, path):
+    """Download one photo. True if it was saved."""
+    if not pacer.wait_turn():
+        return False
+    try:
+        r = session.get(url, timeout=15)
+        pacer.used(len(r.content))
+        if r.status_code in (429, 503):
+            try:
+                pause = min(float(r.headers.get("Retry-After", 30)), 300)
+            except ValueError:
+                pause = 30
+            pacer.back_off(pause)
+            return False
+        # Error pages used to be saved as if they were photos
+        if not r.ok or r.content[:2] != b"\xff\xd8" and not r.headers.get("Content-Type", "").startswith("image/"):
+            return False
+        with open(path + ".part", "wb") as f:
+            f.write(r.content)
+        os.replace(path + ".part", path)  # a stopped download never leaves half a photo
+        return True
+    except (requests.RequestException, OSError):
+        return False
+
+
+def _photo_pages(taxon_id):
+    """Every (photo id, url) for a species, asking for more pages only when needed."""
+    page, size = 1, 200  # API maximum per page
+    while True:
+        results = get_observations(taxon_id=taxon_id, photos=True, quality_grade='research',
+                                   per_page=size, page=page).get('results', [])
+        for res in results:
+            for photo in res.get('photos', []):
+                yield photo['id'], photo['url'].replace('square', 'medium')
+        if len(results) < size:
+            return
+        page += 1
+
+
+def _download(on_update, stop_event, animal_limit, plant_limit, photos_per_species, data_dir,
+              photo_delay=0.0):
+    os.makedirs(data_dir, exist_ok=True)
+    state_file = _state_path(data_dir)
+
     # Build list of (taxon_id, limit) pairs for requested kingdoms
     kingdoms = []
     if animal_limit > 0:
@@ -340,7 +475,7 @@ def _download(on_update, stop_event, animal_limit, plant_limit, photos_per_speci
         kingdoms.append({"id": 47126, "limit": plant_limit,  "name": "Plants"})
 
     # ── Step 1: Load saved state OR fetch species from API ───────────
-    state = _load_state(animal_limit, plant_limit, photos_per_species)
+    state = _load_state(state_file, animal_limit, plant_limit, photos_per_species)
 
     if state is not None:
         all_species   = state["species"]
@@ -389,7 +524,7 @@ def _download(on_update, stop_event, animal_limit, plant_limit, photos_per_speci
 
         resume_from = 0
         # Persist species list immediately so future restarts can skip this step
-        _save_state({
+        _save_state(state_file, {
             "animal_limit":        animal_limit,
             "plant_limit":         plant_limit,
             "photos_per_species":  photos_per_species,
@@ -424,128 +559,148 @@ def _download(on_update, stop_event, animal_limit, plant_limit, photos_per_speci
     for i in range(resume_from):
         sp = all_species[i]
         sp_path = os.path.join(data_dir, sp["name"])
-        existing = len(os.listdir(sp_path)) if os.path.exists(sp_path) else 0
+        existing = _count_photos(sp_path)
         overall_downloaded += min(existing, photos_per_species)
 
-    # ── Step 2: Download photos per species ─────────────────────────
-    for idx, species in enumerate(all_species):
-        if stop_event.is_set():
-            break
+    def fetch_article(name):
+        if not stop_event.is_set() and not os.path.exists(os.path.join("wiki", f"{name}.json")):
+            _fetch_wiki(name, "wiki")
+            stop_event.wait(1.5)  # Wikipedia rate-limits aggressive clients
 
-        # Skip already-completed species without touching the filesystem beyond
-        # a quick listdir — this is now only the pre-resume entries.
-        if idx < resume_from:
-            continue
+    seen    = set()
+    pacer   = _Pacer(stop_event, photo_delay, lambda: on_update(
+        {"type": "download_status", "status": "daily_limit"}))
+    session = requests.Session()  # keeps connections open between photos
+    session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=_PARALLEL))
+    pool     = ThreadPoolExecutor(_PARALLEL, thread_name_prefix="photo")
+    articles = ThreadPoolExecutor(1, thread_name_prefix="article")
+    try:
+        # ── Step 2: Download photos per species ─────────────────────────
+        for idx, species in enumerate(all_species):
+            if stop_event.is_set():
+                break
 
-        name         = species["name"]
-        display_name = species["display_name"]
-        taxon_id     = species["id"]
-        save_path    = os.path.join(data_dir, name)
+            # Skip already-completed species without touching the filesystem beyond
+            # a quick listdir — this is now only the pre-resume entries.
+            if idx < resume_from:
+                continue
 
-        existing = len(os.listdir(save_path)) if os.path.exists(save_path) else 0
+            name         = species["name"]
+            display_name = species["display_name"]
+            taxon_id     = species["id"]
+            save_path    = os.path.join(data_dir, name)
 
-        # Fetch Wikipedia data (skipped if file already exists)
-        _fetch_wiki(name, "wiki")
-        time.sleep(1.5)  # polite delay — Wikipedia rate-limits aggressive clients
+            existing = _count_photos(save_path)
 
-        # Skip species that already have enough photos
-        if existing >= photos_per_species:
-            overall_downloaded += photos_per_species
+            # Fetch Wikipedia data (skipped if file already exists)
+            # in the background: one at a time with a polite delay, without holding up photos
+            articles.submit(fetch_article, name)
+
+            # Skip species that already have enough photos
+            if existing >= photos_per_species:
+                overall_downloaded += photos_per_species
+                on_update({
+                    "type":               "download_species_done",
+                    "species":            display_name,
+                    "species_idx":        idx,
+                    "downloaded":         photos_per_species,
+                    "total":              photos_per_species,
+                    "skipped":            True,
+                    "overall_pct":        round(overall_downloaded / max(total_target, 1) * 100, 1),
+                    "overall_downloaded": overall_downloaded,
+                    "overall_total":      total_target,
+                })
+                _save_state(state_file, {
+                    "animal_limit":       animal_limit,
+                    "plant_limit":        plant_limit,
+                    "photos_per_species": photos_per_species,
+                    "species":            all_species,
+                    "last_completed_idx": idx,
+                })
+                continue
+
+            os.makedirs(save_path, exist_ok=True)
+            on_update({
+                "type":          "download_species_start",
+                "species":       display_name,
+                "species_idx":   idx,
+                "total_species": total_species,
+            })
+
+            downloaded = existing
+            photos_left = _photo_pages(taxon_id)
+            jobs = set()
+            while not stop_event.is_set():
+                # Never start more than are still needed, so no species goes over its number
+                while photos_left and len(jobs) < _PARALLEL and downloaded + len(jobs) < photos_per_species:
+                    photo = next(photos_left, None)
+                    if photo is None:
+                        photos_left = None  # no more photos exist for this species
+                        break
+                    photo_path = os.path.join(save_path, f"{photo[0]}.jpg")
+                    if photo[0] in seen or os.path.exists(photo_path):
+                        continue  # already counted in `existing`, or already on its way
+                    seen.add(photo[0])
+                    jobs.add(pool.submit(_fetch_photo, session, pacer, photo[1], photo_path))
+                if not jobs:
+                    break
+                finished, jobs = wait(jobs, return_when=FIRST_COMPLETED)
+                for job in finished:
+                    if not job.result():
+                        continue
+                    downloaded         += 1
+                    overall_downloaded += 1
+                    on_update({
+                        "type":               "download_progress",
+                        "species":            display_name,
+                        "species_idx":        idx,
+                        "downloaded":         downloaded,
+                        "total":              photos_per_species,
+                        "species_pct":        round(downloaded / photos_per_species * 100, 1),
+                        "overall_pct":        round(overall_downloaded / max(total_target, 1) * 100, 1),
+                        "overall_downloaded": overall_downloaded,
+                        "overall_total":      total_target,
+                    })
+            downloaded += sum(job.result() for job in jobs)  # let the last few finish after a stop
+            pacer.save()
+
+            # Stopped part-way: don't record this species as complete, so that a
+            # resume comes back and finishes it.
+            if stop_event.is_set() and downloaded < photos_per_species:
+                break
+
             on_update({
                 "type":               "download_species_done",
                 "species":            display_name,
                 "species_idx":        idx,
-                "downloaded":         photos_per_species,
+                "downloaded":         downloaded,
                 "total":              photos_per_species,
-                "skipped":            True,
+                "skipped":            False,
                 "overall_pct":        round(overall_downloaded / max(total_target, 1) * 100, 1),
                 "overall_downloaded": overall_downloaded,
                 "overall_total":      total_target,
             })
-            _save_state({
+
+            # Checkpoint progress so a restart can skip this species
+            _save_state(state_file, {
                 "animal_limit":       animal_limit,
                 "plant_limit":        plant_limit,
                 "photos_per_species": photos_per_species,
                 "species":            all_species,
                 "last_completed_idx": idx,
             })
-            continue
-
-        os.makedirs(save_path, exist_ok=True)
-        on_update({
-            "type":          "download_species_start",
-            "species":       display_name,
-            "species_idx":   idx,
-            "total_species": total_species,
-        })
-
-        # Paginate observations — API max 200/page
-        OBS_PAGE   = 200
-        downloaded = existing
-        obs_page   = 1
-        while downloaded < photos_per_species and not stop_event.is_set():
-            obs = get_observations(
-                taxon_id=taxon_id, photos=True, quality_grade='research',
-                per_page=OBS_PAGE, page=obs_page
-            )
-            results = obs.get('results', [])
-            if not results:
-                break
-            for res in results:
-                for photo in res.get('photos', []):
-                    if stop_event.is_set() or downloaded >= photos_per_species:
-                        break
-                    img_url = photo['url'].replace('square', 'medium')
-                    try:
-                        img_data = requests.get(img_url, timeout=5).content
-                        with open(os.path.join(save_path, f"{photo['id']}.jpg"), 'wb') as f:
-                            f.write(img_data)
-                        downloaded       += 1
-                        overall_downloaded += 1
-                        on_update({
-                            "type":               "download_progress",
-                            "species":            display_name,
-                            "species_idx":        idx,
-                            "downloaded":         downloaded,
-                            "total":              photos_per_species,
-                            "species_pct":        round(downloaded / photos_per_species * 100, 1),
-                            "overall_pct":        round(overall_downloaded / max(total_target, 1) * 100, 1),
-                            "overall_downloaded": overall_downloaded,
-                            "overall_total":      total_target,
-                        })
-                    except Exception:
-                        continue
-            if len(results) < OBS_PAGE:
-                break  # no more observations available for this species
-            obs_page += 1
-
-        on_update({
-            "type":               "download_species_done",
-            "species":            display_name,
-            "species_idx":        idx,
-            "downloaded":         downloaded,
-            "total":              photos_per_species,
-            "skipped":            False,
-            "overall_pct":        round(overall_downloaded / max(total_target, 1) * 100, 1),
-            "overall_downloaded": overall_downloaded,
-            "overall_total":      total_target,
-        })
-
-        # Checkpoint progress so a restart can skip this species
-        _save_state({
-            "animal_limit":       animal_limit,
-            "plant_limit":        plant_limit,
-            "photos_per_species": photos_per_species,
-            "species":            all_species,
-            "last_completed_idx": idx,
-        })
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+        articles.shutdown(wait=True, cancel_futures=stop_event.is_set())
+        pacer.save()
+        session.close()
 
     if stop_event.is_set():
         on_update({"type": "download_status", "status": "stopped"})
     else:
         # Clean up state file — download is complete
         try:
-            os.remove(_STATE_FILE)
+            os.remove(state_file)
         except OSError:
             pass
         on_update({"type": "download_status", "status": "done"})

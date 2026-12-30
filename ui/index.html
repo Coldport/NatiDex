@@ -3,1062 +3,1134 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NatiDex — Training Dashboard</title>
-  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
-  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <meta name="color-scheme" content="light dark" />
+  <title>NatiDex</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            dark: '#0b0b14',
-            card: '#13131f',
-          }
-        }
+  <style>
+    /* iOS conventions: grouped rows on system grey, with a gradient for each section:
+       --from/--to fill buttons under white text, --glow-a/--glow-b are brighter, for bars and icons. Text greys are Apple's higher-contrast variants. */
+    :root {
+      --bg: #f2f2f7; --group: #ffffff; --sheet: #f2f2f7; --label: #1c1c1e; --second: #6c6c70; --sep: #d8d8dc;
+      --fill: #7878801f; --thumb: #ffffff; --blue: #007aff; --blue-text: #0066d6; --green: #248a3d; --orange: #ff9500; --red: #d70015;
+      --wash-a: #cfe6ff; --wash-b: #ffe0d6; --wash-c: #cdf3e4;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1c1c1e; --group: #2c2c2e; --sheet: #1c1c1e; --label: #ebebf0; --second: #aeaeb2; --sep: #434346;
+        --fill: #7878803d; --thumb: #636366; --blue: #0a84ff; --blue-text: #4da3ff; --green: #30d158; --orange: #ff9f0a; --red: #ff6961;
+        --wash-a: #17324f; --wash-b: #4a2a2c; --wash-c: #143d37;
       }
     }
-  </script>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      background: radial-gradient(ellipse at 20% 20%, #1a0a2e 0%, #0b0b14 50%);
-      min-height: 100vh;
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      color: #e2e8f0;
+    .download { --from: #0a6cff; --to: #0085c7; --glow-a: #0a84ff; --glow-b: #32c8f5; --tint: var(--blue-text); }
+    .train    { --from: #d9480f; --to: #d6336c; --glow-a: #ff9500; --glow-b: #ff375f; --tint: #c2255c; }
+    .identify-panel { --from: #12833b; --to: #0b8278; --glow-a: #34c759; --glow-b: #00c7be; --tint: #0b7a55; }
+    .berry    { --from: #c51a4a; --to: #a3195b; --glow-a: #ff4d6d; --glow-b: #d6246e; --tint: #b3174a; }
+    @media (prefers-color-scheme: dark) { .berry { --tint: #ff8aa6; } .train { --tint: #ff8fab; } .identify-panel { --tint: #4fdcae; } }
+    * { box-sizing: border-box; margin: 0; }
+    [hidden] { display: none !important; }
+    body { background: radial-gradient(60vw 520px at 8% -80px, var(--wash-a), transparent 75%),
+                       radial-gradient(60vw 560px at 95% -60px, var(--wash-b), transparent 75%),
+                       radial-gradient(80vw 600px at 50% 100%, var(--wash-c), transparent 75%), var(--bg); color: var(--label); min-height: 100vh; -webkit-font-smoothing: antialiased;
+           font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; background: none; border: 0; }
+    button:disabled { cursor: not-allowed; opacity: .4; }
+    :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+    h2 { font-size: 22px; line-height: 1.25; font-weight: 700; letter-spacing: -.01em; }
+    .soft { color: var(--second); }
+    .small { font-size: 14px; }
+    .alarm { color: var(--red); }
+
+    .top { display: flex; justify-content: space-between; align-items: center; max-width: 1280px; margin: 0 auto; padding: 28px 28px 20px; }
+    .brand { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
+    .link { font-size: 15px; color: var(--second); }
+    .link.lost { color: var(--red); font-weight: 600; }
+
+    .top .seg { min-width: 280px; }
+    .line-field input[type=text], .line-field input[type=password] { width: 60%; }
+    .line-field select { font: inherit; color: var(--second); background: none; border: 0; padding: 11px 0; text-align: right; }
+    .line-field select option { color: #1c1c1e; background: #fff; }
+    .switch { appearance: none; -webkit-appearance: none; flex: none; width: 51px !important; height: 31px; padding: 0 !important; border-radius: 16px !important;
+              background: var(--fill) !important; position: relative; cursor: pointer; transition: background .2s; }
+    .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
+                     box-shadow: 0 2px 5px #0003; transition: left .2s; }
+    .switch:checked { background: #34c759 !important; }
+    .switch:checked::after { left: 22px; }
+    .value { display: flex; justify-content: space-between; gap: 16px; }
+    .value span:last-child { color: var(--second); text-align: right; }
+    .log { max-height: 340px; overflow-y: auto; font: 13px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .page { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 32px; max-width: 1280px; margin: 0 auto; padding: 0 28px 56px; align-items: start; }
+    .panel { min-width: 0; display: grid; gap: 16px; }
+    .title { display: flex; align-items: center; gap: 12px; }
+    .icon { flex: none; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center;
+            background: linear-gradient(145deg, var(--glow-a), var(--glow-b)); }
+    .icon svg { width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .panel.wide { grid-column: 1 / -1; }
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 40px; }
+
+    /* A group is a white rounded block; its rows are split by inset separators */
+    .group { background: var(--group); border-radius: 12px; overflow: hidden; }
+    .row { position: relative; min-height: 46px; padding: 11px 16px; }
+    .group > .row + .row::before, .sp + .sp::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--sep); }
+    .foot { font-size: 14px; color: var(--second); padding: 0 16px; margin-top: -8px; }
+
+    .btn { padding: 8px 16px; border-radius: 10px; font-weight: 600; background: var(--fill); color: var(--tint, var(--blue-text)); }
+    .btn:active:not(:disabled), .text-btn:active:not(:disabled) { opacity: .6; }
+    .btn.main { background: linear-gradient(100deg, var(--from, #0a6cff), var(--to, #0085c7)); color: #fff; }
+    .btn.stop { color: var(--red); }
+    .btn.slim { padding: 5px 12px; font-size: 15px; border-radius: 8px; }
+    .btns { display: flex; gap: 10px; }
+    .btns .grow { flex: 1; }
+    .text-btn { padding: 0; color: var(--tint, var(--blue-text)); }
+
+    .line-field { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 16px; }
+    .line-field label { flex: 1; padding: 11px 0; }
+    .line-field input { width: 110px; padding: 11px 0; text-align: right; color: var(--second); background: none; border: 0; }
+    .line-field input:not(.switch) { appearance: textfield; -moz-appearance: textfield; }
+    .line-field input::-webkit-inner-spin-button { appearance: none; -webkit-appearance: none; }
+    .line-field input:focus { color: var(--label); }
+    .line-field:focus-within, .path:focus-within { box-shadow: inset 0 0 0 2px var(--blue); border-radius: 12px; }
+    .line-field input:focus-visible, .path input:focus-visible { outline: none; }
+    .line-field.off { opacity: .4; }
+    .path .with-btn { display: flex; align-items: center; gap: 16px; }
+    .path input { flex: 1; min-width: 0; padding: 2px 0; background: none; border: 0; color: var(--second); text-overflow: ellipsis; }
+    .path input:focus { color: var(--label); }
+    .path .note { font-size: 14px; color: var(--second); }
+    .path .note.alarm { color: var(--red); }
+
+    .seg { display: flex; background: var(--fill); border-radius: 9px; padding: 2px; }
+    .seg button { flex: 1; padding: 5px 12px; border-radius: 7px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+    .seg button[aria-pressed=true] { background: var(--thumb); font-weight: 600; box-shadow: 0 1px 4px #0000001f; }
+
+    .bar { height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; }
+    .bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--glow-a, var(--blue)), var(--glow-b, var(--blue))); transition: width .4s; }
+    .bar.thin { height: 4px; }
+    .bar.paused i { background: var(--orange); }
+    .under { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 24px; margin-top: 8px; font-size: 14px; color: var(--second); }
+    .eta { font-size: 17px; font-weight: 600; }
+    .eta + .bar { margin-top: 10px; }
+
+    .list-tools { display: flex; gap: 12px; }
+    .search { flex: 1; min-width: 0; padding: 7px 12px; border: 0; border-radius: 10px; background: var(--fill); }
+    .search::placeholder { color: var(--second); }
+    .species { height: 322px; overflow-y: auto; scrollbar-width: thin; }
+    .sp { position: relative; padding: 11px 16px; }
+    .sp .who { display: flex; justify-content: space-between; gap: 16px; }
+    .sp .who span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sp .who span:last-child { flex: none; color: var(--second); }
+    .sp.now .who span:first-child { font-weight: 600; }
+    .sp.now .bar { margin-top: 8px; }
+    .sp .who .tick { color: var(--green); font-weight: 600; margin-left: 8px; }
+    .articles { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+
+    .figures { display: grid; grid-template-columns: 1fr 1fr; }
+    .figures div { padding: 11px 16px 12px; border-top: 1px solid var(--sep); }
+    .figures div:nth-child(-n+2) { border-top: 0; }
+    .figures div:nth-child(even) { border-left: 1px solid var(--sep); }
+    .figures dt { font-size: 14px; color: var(--second); }
+    .figures dd { margin: 0; font-size: 26px; font-weight: 700; color: var(--tint); line-height: 1.25; letter-spacing: -.01em; }
+    .chart-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-weight: 600; }
+    .chart { width: 100%; height: auto; display: block; }
+    .chart text { font-size: 18px; fill: var(--second); }
+    .chart .end { font-weight: 600; }
+
+    .identify { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; }
+    .drop { position: relative; display: grid; place-content: center; text-align: center; min-height: 330px;
+            border-radius: 12px; background: var(--group); overflow: hidden; }
+    .drop.over { box-shadow: inset 0 0 0 3px var(--blue); }
+    .drop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    .match { display: block; width: 100%; text-align: left; }
+    .match .line { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
+    .match em { display: block; font-size: 14px; color: var(--second); }
+    .match .score { color: var(--second); }
+    .match:first-child .who { font-size: 20px; font-weight: 600; }
+    .match:first-child .who em { font-size: 15px; font-weight: 400; }
+    .match:first-child .score { font-size: 22px; font-weight: 700; color: var(--tint); }
+    .match:first-child .bar { margin-top: 10px; }
+    .match:not(:first-child) .bar { display: none; }
+    .match:hover { background: var(--fill); }
+    .match:focus-visible { outline-offset: -3px; }
+    .chev { color: var(--second); margin-left: 10px; font-weight: 400; }
+
+    .veil { position: fixed; inset: 0; background: #00000066; display: grid; place-items: center; padding: 20px; z-index: 10; }
+    .modal { background: var(--sheet); border-radius: 16px; width: 100%; max-width: 560px; max-height: 86vh;
+             display: flex; flex-direction: column; gap: 16px; padding: 22px; outline: none; }
+    .modal.scroll { overflow-y: auto; display: block; }
+    .modal.scroll > * + * { margin-top: 16px; }
+    .modal header { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+    .places { display: flex; flex-wrap: wrap; gap: 8px; }
+    .folders { overflow-y: auto; min-height: 180px; flex: 1; }
+    .folders .row { display: flex; justify-content: space-between; width: 100%; text-align: left; overflow-wrap: anywhere; }
+    .folders button.row:hover { background: var(--fill); }
+    .folders .row:focus-visible { outline-offset: -3px; }
+    .modal video { width: 100%; max-height: 60vh; border-radius: 12px; background: #000; }
+    .modal .photo { width: 100%; max-height: 300px; object-fit: cover; border-radius: 12px; display: block; }
+    .facts .row { display: flex; justify-content: space-between; gap: 24px; }
+    .facts dd { margin: 0; color: var(--second); text-align: right; }
+    .article p + p { margin-top: .8em; }
+
+    @media (max-width: 960px) { .page { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 640px) {
+      .top { padding: 18px 16px 14px; } .page { padding: 0 16px 36px; gap: 32px; }
+      .identify { grid-template-columns: minmax(0, 1fr); gap: 16px; } .drop { min-height: 240px; }
+      .panel.wide > .head { flex-wrap: wrap; }
+      .list-tools { flex-wrap: wrap; } .search { flex-basis: 100%; }
     }
-    .glass {
-      background: rgba(19, 19, 31, 0.85);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-    }
-    .glow-purple { box-shadow: 0 0 30px rgba(124, 58, 237, 0.15), 0 1px 0 rgba(255,255,255,0.05) inset; }
-    .glow-blue   { box-shadow: 0 0 30px rgba(37, 99, 235, 0.15),  0 1px 0 rgba(255,255,255,0.05) inset; }
-    .bar { transition: width 0.5s cubic-bezier(.4,0,.2,1); }
-    @keyframes pulse-glow { 0%,100% { opacity:1; } 50% { opacity:.4; } }
-    .pulse { animation: pulse-glow 1.5s ease-in-out infinite; }
-    @keyframes fadeSlide { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
-    .fade-in { animation: fadeSlide .25s ease; }
-    .wiki-extract p { margin-bottom: 0.75em; }
-    .wiki-extract p:last-child { margin-bottom: 0; }
-    scrollbar-width: thin;
-    ::-webkit-scrollbar { width: 4px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: #ffffff20; border-radius: 2px; }
+    @media (max-width: 640px) { .top { flex-wrap: wrap; gap: 12px; } .top .seg { order: 3; flex-basis: 100%; } }
+    @media (prefers-reduced-motion: reduce) { .bar i, .switch, .switch::after { transition: none; } }
   </style>
 </head>
 <body>
   <div id="root"></div>
   <script type="text/babel">
-    const { useState, useEffect, useRef, useCallback } = React;
+    const { useState, useEffect, useRef, useReducer, memo } = React;
 
-    const WS_URL = `ws://${location.host}/ws`;
-    const api = (path) => fetch(path, { method: 'POST' }).catch(console.error);
+    // ── Server calls ─────────────────────────────────────────────────
+    // Resolves to an error message, or null on success
+    const post = async (path, body) => {
+      try {
+        const r = await fetch(path, {
+          method: 'POST',
+          headers: body ? { 'Content-Type': 'application/json' } : {},
+          body: body && JSON.stringify(body),
+        });
+        if (r.ok) return null;
+        const { detail } = await r.json().catch(() => ({}));
+        return typeof detail === 'string' ? detail : 'The server rejected these settings';
+      } catch { return 'The server is not responding'; }
+    };
 
-    // ── SVG Line Chart ───────────────────────────────────────────────
-    function LineChart({ data, keys, colors }) {
-      if (data.length < 2) {
-        return (
-          <div className="flex items-center justify-center h-full text-slate-600 text-sm">
-            Waiting for epoch data...
-          </div>
-        );
+    // useState that survives a page refresh
+    function useSaved(key, initial) {
+      const [value, setValue] = useState(() => {
+        try { return JSON.parse(localStorage.getItem(key)) ?? initial; } catch { return initial; }
+      });
+      useEffect(() => { localStorage.setItem(key, JSON.stringify(value)); }, [key, value]);
+      return [value, setValue];
+    }
+
+    const count = n => (n ?? 0).toLocaleString();
+    const pct = (v, digits = 1) => v == null ? '–' : `${(v * 100).toFixed(digits)}%`;
+
+    // ── Live state: loaded from /status, then kept current by events ─
+    const EMPTY = {
+      train: { status: 'idle', phase: 1, history: [] },
+      download: { status: 'idle', species: [], active_idx: null, overall_pct: 0, overall_downloaded: 0, overall_total: 0 },
+      wiki: { status: 'idle', done: 0, total: 0, current: '' },
+      batch: null,
+    };
+
+    function reduce(state, d) {
+      const train = patch => ({ ...state, train: { ...state.train, ...patch } });
+      const download = patch => ({ ...state, download: { ...state.download, ...patch } });
+      const species = patch => state.download.species.map((s, i) => i === d.species_idx ? { ...s, ...patch } : s);
+      const totals = () => ({
+        overall_pct: d.overall_pct,
+        overall_downloaded: d.overall_downloaded ?? state.download.overall_downloaded,
+        overall_total: d.overall_total ?? state.download.overall_total,
+      });
+      switch (d.type) {
+        case 'status':
+          return { ...state, train: { ...EMPTY.train, ...d.train }, download: { ...EMPTY.download, ...d.download },
+                   wiki: { ...EMPTY.wiki, ...d.wiki_refresh } };
+        case 'hw_stats': return train({ cpu: d.cpu, gpu: d.gpu });
+        case 'train_info': return train({ device: d.device, device_name: d.device_name, history: [], epoch: 0,
+                                          loss: null, accuracy: null, val_loss: null, val_accuracy: null });
+        case 'train_batch': return { ...state, batch: d };
+        case 'train_metrics': {
+          const { type, ...m } = d;
+          return { ...train({ ...m, history: [...state.train.history.slice(-99), m] }), batch: null };
+        }
+        case 'train_status':
+          return { ...train({ status: d.status, message: d.message, phase: d.phase ?? state.train.phase }),
+                   batch: d.status === 'training' || d.status === 'paused' ? state.batch : null };
+        case 'download_init':
+          return download({ status: 'running', active_idx: null, species: d.species.map(name =>
+            ({ name, pct: 0, downloaded: 0, total: d.photos_per_species ?? 50, done: false, skipped: false })) });
+        case 'download_species_start': return download({ active_idx: d.species_idx });
+        case 'download_progress':
+          return download({ ...totals(), active_idx: d.species_idx, status: 'running',
+                            species: species({ pct: d.species_pct, downloaded: d.downloaded }) });
+        case 'download_species_done':
+          return download({ ...totals(), active_idx: null,
+                            species: species({ pct: 100, downloaded: d.downloaded, done: true, skipped: d.skipped }) });
+        case 'download_status':
+          return download({ status: d.status, message: d.message,
+                            active_idx: ['stopped', 'done', 'error'].includes(d.status) ? null : state.download.active_idx });
+        case 'wiki_refresh_all':
+          return { ...state, wiki: { status: d.status, done: d.done ?? 0, total: d.total ?? 0, current: d.current ?? '' } };
+        default: return state;
       }
-      const W = 500, H = 150, P = { t: 8, r: 12, b: 28, l: 38 };
-      const iW = W - P.l - P.r, iH = H - P.t - P.b;
-      const vals = keys.flatMap(k => data.map(d => d[k])).filter(v => v != null && !isNaN(v));
-      const minV = Math.min(...vals), maxV = Math.max(...vals);
-      const range = maxV - minV || 0.01;
-      const xS = i => P.l + (i / (data.length - 1)) * iW;
-      const yS = v => P.t + iH - ((v - minV) / range) * iH;
-      const path = k => data.filter(d => d[k] != null)
-        .map((d, i) => `${i === 0 ? 'M' : 'L'}${xS(i).toFixed(1)},${yS(d[k]).toFixed(1)}`).join(' ');
-      const yTicks = [0, 0.25, 0.5, 0.75, 1].map(t => minV + t * range);
-      const xStep = Math.max(1, Math.ceil(data.length / 5));
+    }
+
+    // ── Download time estimate ───────────────────────────────────────
+    // Progress is measured in species, so ones with few photos available don't skew it.
+    // The pace is taken over the last ten minutes. Species that were already on disk go
+    // by in a moment, so passing one restarts the measurement.
+    const ETA_KEY = 'natidex.pace', ETA_WINDOW = 10 * 60e3, ETA_MIN = 20e3;
+    let pace = (() => { try { return JSON.parse(sessionStorage.getItem(ETA_KEY)) || []; } catch { return []; } })();
+    let lastPhoto = null;
+    function trackPace(d) {
+      const now = Date.now();
+      let at = null;
+      if (d.type === 'download_init' || (d.type === 'download_species_done' && d.skipped)) pace = [];
+      else if (d.type === 'download_species_done') at = d.species_idx + 1;
+      else if (d.type === 'download_progress') {
+        const resumedPart = lastPhoto !== null && lastPhoto !== d.species_idx && d.downloaded > 1;
+        if (resumedPart) pace = [];
+        lastPhoto = d.species_idx;
+        at = d.species_idx + d.downloaded / Math.max(d.total, 1);
+      }
+      if (at === null) return;
+      const last = pace[pace.length - 1];
+      if (last && (now - last.t > 5 * 60e3 || at < last.at)) pace = [];  // page slept, or a new run
+      if (pace.length && now - pace[pace.length - 1].t < 2000) return;
+      pace.push({ t: now, at });
+      while (now - pace[0].t > ETA_WINDOW) pace.shift();
+      try { sessionStorage.setItem(ETA_KEY, JSON.stringify(pace)); } catch {}
+    }
+    function timeLeft(total) {
+      const now = Date.now();
+      if (pace.length < 2 || now - pace[0].t < ETA_MIN) return null;
+      const last = pace[pace.length - 1];
+      const moved = last.at - pace[0].at;
+      // Measured up to now, so the estimate grows if downloads stall
+      return moved > 0 ? (total - last.at) * (now - pace[0].t) / moved : null;
+    }
+    function describeEta(ms) {
+      const min = Math.round(ms / 60e3), h = Math.floor(min / 60), d = Math.floor(h / 24);
+      const left = min < 1 ? 'Less than a minute'
+        : min < 60 ? `About ${min} min`
+        : h < 24 ? `About ${h} h ${min % 60} min`
+        : `About ${d} ${d === 1 ? 'day' : 'days'} ${h % 24} h`;
+      const end = new Date(Date.now() + ms), days = Math.round((new Date(end).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+      const clock = end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      const day = days === 0 ? 'today' : days === 1 ? 'tomorrow'
+        : end.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+      return `${left} left, finishing ${day} around ${clock}`;
+    }
+    function Eta({ total }) {
+      const [, tick] = useState(0);
+      useEffect(() => { const t = setInterval(() => tick(n => n + 1), 5000); return () => clearInterval(t); }, []);
+      const ms = timeLeft(total);
+      return <p className="eta">{ms === null ? 'Working out the time left' : describeEta(ms)}</p>;
+    }
+
+    const ICONS = {
+      pi: 'M8 3v3m4-3v3m4-3v3M8 18v3m4-3v3m4-3v3M3 8h3m-3 4h3m-3 4h3M18 8h3m-3 4h3m-3 4h3M7.500 6h9A1.500 1.500 0 0 1 18 7.500v9a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 6 16.500v-9A1.500 1.500 0 0 1 7.500 6z',
+      activity: 'M5 6h14M5 12h14M5 18h9',
+      download: 'M12 4v10m0 0 4-4m-4 4-4-4M5 19h14',
+      train: 'M4 18l5-6 4 3 7-9m0 0h-5m5 0v5',
+      identify: 'M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8m8 0h2.5A1.5 1.5 0 0 1 20 5.500V8m0 8v2.500a1.500 1.500 0 0 1-1.500 1.500H16m-8 0H5.500A1.500 1.500 0 0 1 4 18.500V16M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+    };
+    const Title = ({ icon, children }) => (
+      <div className="title">
+        <span className="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[icon]} /></svg></span>
+        <h2 id={`h-${icon}`}>{children}</h2>
+      </div>
+    );
+
+    // ── Shared pieces ────────────────────────────────────────────────
+    const Bar = ({ value, kind = '' }) => (
+      <div className={`bar ${kind}`}><i style={{ width: `${Math.max(0, Math.min(value, 100))}%` }} /></div>
+    );
+
+    // On <body>, closes with Esc or a click outside, and returns focus afterwards
+    function Modal({ label, onClose, scroll, children }) {
+      const box = useRef(null), close = useRef(onClose);
+      close.current = onClose;
+      useEffect(() => {
+        const before = document.activeElement;
+        box.current.focus();
+        const onKey = e => { if (e.key === 'Escape') close.current(); };
+        window.addEventListener('keydown', onKey);
+        return () => { window.removeEventListener('keydown', onKey); before?.focus?.(); };
+      }, []);
+      return ReactDOM.createPortal(
+        <div className="veil" onClick={onClose}>
+          <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label}
+            className={`modal ${scroll ? 'scroll' : ''}`} onClick={e => e.stopPropagation()}>{children}</div>
+        </div>, document.body);
+    }
+
+    // The server lists the folders, because browsers hide real paths from pages
+    function FolderPicker({ title, start, creates, onPick, onClose }) {
+      const [dir, setDir]         = useState(null);
+      const [error, setError]     = useState(null);
+      const [newName, setNewName] = useState('');
+      const latest = useRef(0);
+
+      const open = async (path) => {
+        const request = ++latest.current;
+        let next, problem = null;
+        try {
+          const r = await fetch(`/dataset/browse?path=${encodeURIComponent(path)}`);
+          next = await r.json();
+          if (!r.ok) problem = typeof next.detail === 'string' ? next.detail : 'Could not open that folder';
+        } catch { problem = 'The server is not responding'; }
+        if (request !== latest.current) return; // a later click won
+        setError(problem);
+        if (!problem) setDir(next);
+      };
+      useEffect(() => { open(start.trim() || '.'); return () => { latest.current = -1; }; }, []);
+
+      const join = name => dir.path.endsWith(dir.sep) ? dir.path + name : dir.path + dir.sep + name;
+      const name = newName.trim();
+      const badName = /[\\/]/.test(name) || name === '.' || name === '..';
 
       return (
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-full" preserveAspectRatio="xMidYMid meet">
-          {/* Grid lines */}
-          {yTicks.map((v, i) => (
+        <Modal label={title} onClose={onClose}>
+          <div>
+            <h2>{title}</h2>
+            <p className="soft small" style={{ overflowWrap: 'anywhere' }}>{dir ? dir.path : 'Opening'}</p>
+          </div>
+          {dir && (
+            <div className="places">
+              {dir.places.map(p => <button key={p.path} className="btn slim" onClick={() => open(p.path)}>{p.name}</button>)}
+            </div>
+          )}
+          {error && <p role="alert" className="alarm">{error}</p>}
+          <div key={dir ? dir.path : ''} className="folders group">
+            {dir && dir.parent && <button className="row soft" onClick={() => open(dir.parent)}>Up one folder</button>}
+            {dir && dir.folders.map(f => (
+              <button key={f} className="row" onClick={() => open(join(f))}>{f}<span className="chev" aria-hidden="true">›</span></button>
+            ))}
+            {dir && !dir.folders.length && <p className="row soft">No folders inside</p>}
+          </div>
+          {creates && (
+            <div className="group path row">
+              <label htmlFor="new-folder">New folder inside this one (optional)</label>
+              <input id="new-folder" style={{ width: '100%' }} placeholder="Name" type="text" value={newName} spellCheck={false} onChange={e => setNewName(e.target.value)} />
+              {badName && <p className="note alarm">Use a single folder name</p>}
+            </div>
+          )}
+          <div className="btns">
+            <button className="btn main grow" disabled={!dir || badName} onClick={() => onPick(name ? join(name) : dir.path)}>
+              {name && !badName ? `Use new folder “${name}”` : 'Use this folder'}
+            </button>
+            <button className="btn" onClick={onClose}>Cancel</button>
+          </div>
+        </Modal>
+      );
+    }
+
+    // Folder field that says where the path leads and what is already there
+    function FolderField({ id, label, value, onChange, disabled, refresh, creates, children }) {
+      const [info, setInfo] = useState(null);
+      const [browsing, setBrowsing] = useState(false);
+      const [choosing, setChoosing] = useState(false);
+
+      // Open the computer's own folder window; fall back to the list in this page
+      const browse = async () => {
+        setChoosing(true);
+        try {
+          const r = await fetch('/dataset/choose', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: label, path: value.trim() || '.' }),
+          });
+          if (!r.ok) throw new Error();
+          const { path } = await r.json();
+          if (path) onChange(path);
+        } catch { setBrowsing(true); }
+        setChoosing(false);
+      };
+      useEffect(() => {
+        let current = true;
+        setInfo(null);
+        const t = setTimeout(() => {
+          fetch(`/dataset/inspect?path=${encodeURIComponent(value)}`)
+            .then(async r => { const j = await r.json(); return r.ok ? j : { error: j.detail }; })
+            .catch(() => ({ error: 'The server is not responding' }))
+            .then(j => current && setInfo(j));
+        }, 300);
+        return () => { current = false; clearTimeout(t); };
+      }, [value, refresh]);
+
+      let note = 'Checking', bad = false;
+      if (info) {
+        if (info.error) { note = String(info.error); bad = true; }
+        else if (!info.exists) { note = creates ? 'This folder will be created' : 'Folder not found'; bad = !creates; }
+        else note = `${count(info.species)} species with photos` + (info.empty ? `, ${count(info.empty)} empty folders` : '');
+      }
+      return (
+        <div className="group path row">
+          <label htmlFor={id}>{label}</label>
+          <div className="with-btn">
+            <input id={id} type="text" value={value} disabled={disabled} spellCheck={false} placeholder="data"
+              title={info?.path} onChange={e => onChange(e.target.value)} />
+            <button className="text-btn" aria-label={`Browse: ${label}`} disabled={disabled || choosing} onClick={browse}>{choosing ? 'Choosing' : 'Browse'}</button>
+          </div>
+          <p className={`note ${bad ? 'alarm' : ''}`}>{note}</p>
+          {children}
+          {browsing && (
+            <FolderPicker title={label} start={value} creates={creates} onClose={() => setBrowsing(false)}
+              onPick={path => { onChange(path); setBrowsing(false); }} />
+          )}
+        </div>
+      );
+    }
+
+    function NumberField({ id, label, value, onChange, disabled, min = 1, max = 999999, step = 1 }) {
+      return (
+        <div className={`row line-field ${disabled ? 'off' : ''}`}>
+          <label htmlFor={id}>{label}</label>
+          <input id={id} type="number" value={value} disabled={disabled} min={min} max={max} step={step}
+            onChange={e => onChange(Math.min(max, Math.max(min, Number(e.target.value))))} />
+        </div>
+      );
+    }
+
+    // ── Download ─────────────────────────────────────────────────────
+    const SpeciesRow = memo(({ name, done, saved, now, downloaded, total, pct }) => (
+      <div className={`sp ${now ? 'now' : ''}`} data-now={now || undefined}>
+        <div className="who">
+          <span title={name}>{name}</span>
+          <span>{saved ? 'Saved' : done ? `${downloaded} photos` : now || downloaded ? `${downloaded} of ${total}` : 'Waiting'}
+            {done && <span className="tick" aria-label="done">✓</span>}</span>
+        </div>
+        {now && <Bar value={pct} kind="thin" />}
+      </div>
+    ));
+
+    function SpeciesList({ species, active }) {
+      const [query, setQuery] = useState('');
+      const [show, setShow]   = useState('all');
+      const box = useRef(null), over = useRef(false);
+
+      // Follow the current species, but never while someone is reading or searching the list
+      useEffect(() => {
+        const row = box.current.querySelector('[data-now]');
+        if (row && !over.current && !query) box.current.scrollTop = row.offsetTop - box.current.offsetTop - 90;
+      }, [active, query, show]);
+
+      const wanted = query.trim().toLowerCase();
+      const rows = species
+        // A resumed run doesn't report the species finished before it, so go by position too
+        .map((s, i) => ({ ...s, i, name: s.name.replace(/_/g, ' '), finished: s.done || i < active, saved: s.skipped || (!s.done && i < active) }))
+        .filter(s => s.name.toLowerCase().includes(wanted) && (show === 'all' || (show === 'done') === s.finished));
+      return (
+        <>
+          <div className="list-tools">
+            <input type="search" className="search" aria-label="Find a species" placeholder="Find a species" value={query} onChange={e => setQuery(e.target.value)} />
+            <div className="seg" role="group" aria-label="Show">
+              {[['all', 'All'], ['done', 'Done'], ['left', 'Left']].map(([id, name]) => (
+                <button key={id} aria-pressed={show === id} onClick={() => setShow(id)}>{name}</button>
+              ))}
+            </div>
+          </div>
+          <div ref={box} className="species group" tabIndex={0} role="region" aria-label="Species progress"
+            onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { over.current = false; }}>
+            {rows.map(s => <SpeciesRow key={s.i} name={s.name} done={s.finished} saved={s.saved} now={s.i === active}
+              downloaded={s.downloaded} total={s.total} pct={s.pct} />)}
+            {!rows.length && <p className="row soft">{wanted ? 'No species match' : 'Nothing here yet'}</p>}
+          </div>
+        </>
+      );
+    }
+
+    function DownloadPanel({ state, wiki, connected, dataDir, setDataDir }) {
+      const [error, setError]     = useState(null);
+      const [kind, setKind]       = useSaved('natidex.kind', 'both');
+      const [animals, setAnimals] = useSaved('natidex.animals', 1250);
+      const [plants, setPlants]   = useSaved('natidex.plants', 1250);
+      const [photos, setPhotos]   = useSaved('natidex.photos', 100);
+      const [delay, setDelay]     = useSaved('natidex.photoDelay', 0);
+
+      const { status, species } = state;
+      const running = ['running', 'fetching_species', 'resuming', 'daily_limit'].includes(status);
+      // Between species nothing is active: carry on from the last finished one
+      const lastDone = species.reduce((m, s, i) => s.done ? i : m, -1);
+      const active = state.active_idx ?? (status === 'done' ? species.length : lastDone + 1);
+      const finished = species.filter((s, i) => s.done || i < active).length;
+      const message = error || (status === 'error' && (state.message || 'The download failed'));
+      const note = {
+        fetching_species: 'Getting the species list from iNaturalist', resuming: 'Resuming', done: 'Finished',
+        daily_limit: 'Waiting: iNaturalist’s daily limit is reached. Continues by itself.',
+        stopped: 'Stopped. Start with the same settings to continue.',
+      }[status];
+
+      const start = async () => setError(await post('/download/start', {
+        animal_limit: kind === 'plants' ? 0 : animals, plant_limit: kind === 'animals' ? 0 : plants,
+        photos_per_species: photos, data_dir: dataDir, photo_delay: delay,
+      }));
+
+      return (
+        <section className="panel download" aria-labelledby="h-download">
+          <div className="head">
+            <Title icon="download">Download photos</Title>
+            {running
+              ? <button className="btn stop" onClick={async () => setError(await post('/download/stop'))}>Stop download</button>
+              : <button className="btn main" disabled={!connected} onClick={start}>Start download</button>}
+          </div>
+          {message && <p role="alert" className="alarm">{message}</p>}
+
+          {(species.length > 0 || note) && (
+            <div className="group row">
+              {status === 'running' ? <Eta total={species.length} /> : note && <p className="eta">{note}</p>}
+              {species.length > 0 && <>
+                <Bar value={state.overall_pct} />
+                <div className="under">
+                  <span>{count(state.overall_downloaded)} of {count(state.overall_total)} photos ({state.overall_pct.toFixed(1)}%)</span>
+                  <span>{count(finished)} of {count(species.length)} species</span>
+                </div>
+              </>}
+            </div>
+          )}
+
+          {!running && (
+            <>
+              <div className="seg" role="group" aria-label="What to download">
+                {[['both', 'Animals and plants'], ['animals', 'Animals'], ['plants', 'Plants']].map(([id, name]) => (
+                  <button key={id} aria-pressed={kind === id} onClick={() => setKind(id)}>{name}</button>
+                ))}
+              </div>
+              <div className="group">
+                <NumberField id="animals" label="Animal species" value={animals} onChange={setAnimals} disabled={kind === 'plants'} />
+                <NumberField id="plants" label="Plant species" value={plants} onChange={setPlants} disabled={kind === 'animals'} />
+                <NumberField id="photos" label="Photos of each species" value={photos} onChange={setPhotos} />
+                <NumberField id="photo-delay" label="Seconds between photos" value={delay} onChange={setDelay} min={0} max={60} step={0.1} />
+              </div>
+            </>
+          )}
+          {/* While running, show the folder in use, which may differ from the one saved in this browser */}
+          {(!running || state.data_dir) && (
+            <FolderField id="download-dir" label="Save photos to" value={running ? state.data_dir : dataDir} onChange={setDataDir}
+              disabled={running} refresh={status} creates />
+          )}
+          {species.length > 0 && <SpeciesList species={species} active={active} />}
+
+          <div className="group row articles">
+            <div>
+              Wikipedia articles
+              <p className="soft small">
+                {wiki.status === 'running' ? <>Updating {wiki.done} of {wiki.total}: <em>{wiki.current.replace(/_/g, ' ')}</em></>
+                  : wiki.status === 'done' ? `Updated ${count(wiki.done)} articles`
+                  : wiki.status === 'stopped' ? `Stopped after ${wiki.done} of ${wiki.total}`
+                  : 'Saved along with the photos'}
+              </p>
+            </div>
+            {wiki.status === 'running'
+              ? <button className="btn slim stop" onClick={() => post('/wiki_refresh_all/stop')}>Stop updating</button>
+              : <button className="btn slim" disabled={!connected || running}
+                  onClick={async () => setError(await post('/wiki_refresh_all/start', { data_dir: dataDir }))}>Update all</button>}
+          </div>
+        </section>
+      );
+    }
+
+    // ── Train ────────────────────────────────────────────────────────
+    function LineChart({ data, series, percent }) {
+      const W = 860, H = 340, P = { t: 14, r: 112, b: 36, l: 62 };
+      const vals = series.flatMap(s => data.map(d => d[s.key])).filter(v => v != null);
+      let lo = Math.min(...vals), hi = Math.max(...vals);
+      const pad = (hi - lo || Math.abs(hi) || 1) * 0.08;
+      lo = Math.max(0, lo - pad); hi = percent ? Math.min(1, hi + pad) : hi + pad;
+      const x = i => P.l + (data.length < 2 ? 0 : i / (data.length - 1)) * (W - P.l - P.r);
+      const y = v => H - P.b - (v - lo) / (hi - lo || 1) * (H - P.t - P.b);
+      const show = v => percent ? `${(v * 100).toFixed(hi - lo < 0.05 ? 1 : 0)}%` : v.toFixed(2);
+      const step = Math.max(1, Math.ceil(data.length / 8));
+      const last = data.length - 1;
+      // Keep the two end labels from overlapping
+      const ends = series.map(s => ({ ...s, at: y(data[last][s.key]) })).sort((a, b) => a.at - b.at);
+      if (ends.length > 1 && ends[1].at - ends[0].at < 22) {
+        const mid = (ends[0].at + ends[1].at) / 2;
+        ends[0].at = mid - 11; ends[1].at = mid + 11;
+      }
+      return (
+        <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img"
+          aria-label={series.map(s => `${s.name} ${show(data[last][s.key])}`).join(', ')}>
+          {[0, 1, 2, 3].map(t => lo + (hi - lo) * t / 3).map((v, i) => (
             <g key={i}>
-              <line x1={P.l} y1={yS(v)} x2={W - P.r} y2={yS(v)} stroke="#ffffff08" strokeWidth="1" />
-              <text x={P.l - 5} y={yS(v) + 4} textAnchor="end" fill="#475569" fontSize="9">
-                {v.toFixed(2)}
-              </text>
+              <line x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} stroke="var(--sep)" />
+              <text x={P.l - 10} y={y(v) + 4} textAnchor="end">{show(v)}</text>
             </g>
           ))}
-          {/* X labels */}
-          {data.filter((_, i) => i % xStep === 0 || i === data.length - 1).map((d, _, arr) => {
-            const i = data.indexOf(d);
-            return (
-              <text key={i} x={xS(i)} y={H - 6} textAnchor="middle" fill="#475569" fontSize="9">
-                {d.epoch}
-              </text>
-            );
-          })}
-          {/* Lines */}
-          {keys.map((k, ci) => (
-            <path key={k} d={path(k)} fill="none" stroke={colors[ci]} strokeWidth="2"
-              strokeLinecap="round" strokeLinejoin="round" />
+          {data.map((d, i) => i > 0 && d.epoch < data[i - 1].epoch && (
+            <g key={i}>
+              <line x1={x(i)} x2={x(i)} y1={P.t} y2={H - P.b} stroke="var(--second)" strokeDasharray="3 4" />
+              <text x={x(i) + 6} y={H - P.b - 10}>Fine-tuning</text>
+            </g>
           ))}
-          {/* End dots */}
-          {keys.map((k, ci) => {
-            const last = data[data.length - 1];
-            if (last?.[k] == null) return null;
-            return <circle key={k} cx={xS(data.length - 1)} cy={yS(last[k])} r="3" fill={colors[ci]} />;
-          })}
+          {data.map((d, i) => (i % step === 0) && <text key={i} x={x(i)} y={H - 8} textAnchor="middle">{d.epoch}</text>)}
+          <defs>
+            <linearGradient id="under-line" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="var(--glow-b)" stopOpacity=".28" /><stop offset="1" stopColor="var(--glow-a)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          {series.map(s => (
+            <g key={s.key}>
+              {s.fill && <polygon fill="url(#under-line)" points={[`${x(0)},${H - P.b}`,
+                ...data.map((d, i) => `${x(i).toFixed(1)},${y(d[s.key]).toFixed(1)}`), `${x(last)},${H - P.b}`].join(' ')} />}
+              <polyline fill="none" stroke={s.color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"
+                points={data.map((d, i) => `${x(i).toFixed(1)},${y(d[s.key]).toFixed(1)}`).join(' ')} />
+              <circle cx={x(last)} cy={y(data[last][s.key])} r="4" fill={s.color} />
+            </g>
+          ))}
+          {ends.map(s => <text key={s.key} className="end" x={x(last) + 12} y={s.at + 5} style={{ fill: s.ink }}>{s.name}</text>)}
         </svg>
       );
     }
 
-    // ── Reusable components ──────────────────────────────────────────
-    function MetricCard({ label, value, color, icon }) {
-      return (
-        <div className="bg-white/[0.04] rounded-2xl p-4 border border-white/[0.07] flex flex-col gap-1">
-          <span className="text-xs text-slate-500 font-medium">{label}</span>
-          <span className={`text-2xl font-bold tabular-nums ${color}`}>
-            {value != null ? value.toFixed(4) : <span className="text-slate-600">—</span>}
-          </span>
-        </div>
-      );
-    }
-
-    function ProgressBar({ pct, color = 'bg-violet-500', thin = false }) {
-      return (
-        <div className={`${thin ? 'h-1' : 'h-2'} bg-white/[0.08] rounded-full overflow-hidden`}>
-          <div className={`h-full ${color} bar rounded-full`} style={{ width: `${Math.min(pct, 100)}%` }} />
-        </div>
-      );
-    }
-
-    const STATUS_MAP = {
-      idle:          { label: 'Idle',           cls: 'bg-slate-800 text-slate-400' },
-      loading_data:  { label: 'Loading Data',   cls: 'bg-amber-950/60 text-amber-300', dot: true },
-      training:      { label: 'Training',       cls: 'bg-violet-950/60 text-violet-300', dot: true },
-      paused:        { label: 'Paused',         cls: 'bg-orange-950/60 text-orange-300' },
-      done:          { label: 'Complete ✓',     cls: 'bg-emerald-950/60 text-emerald-300' },
-      stopped:       { label: 'Stopped',        cls: 'bg-red-950/60 text-red-400' },
-      error:         { label: 'Error',          cls: 'bg-red-950/60 text-red-400' },
-    };
-    function Badge({ status }) {
-      const { label, cls, dot } = STATUS_MAP[status] || STATUS_MAP.idle;
-      return (
-        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${cls}`}>
-          {dot && <span className="w-1.5 h-1.5 rounded-full bg-current pulse" />}
-          {label}
-        </span>
-      );
-    }
-
-    // ── Training Panel ───────────────────────────────────────────────
-    function TrainingPanel({ connected }) {
-      const [status, setStatus]     = useState('idle');
-      const [phase, setPhase]       = useState(1);
-      const [metrics, setMetrics]   = useState([]);
-      const [latest, setLatest]     = useState({});
-      const [batch, setBatch]       = useState(null);
-      const [deviceInfo, setDevice] = useState(null);
-      const [chart, setChart]       = useState('accuracy');
-      const [hwStats, setHwStats]   = useState({ cpu: null, gpu: null });
-
-      useEffect(() => {
-        const handler = ({ detail: d }) => {
-          if (d.type === 'hw_stats') {
-            setHwStats({ cpu: d.cpu, gpu: d.gpu });
-          } else if (d.type === 'train_info') {
-            setDevice({ type: d.device, name: d.device_name });
-          } else if (d.type === 'train_batch') {
-            setBatch(d);
-          } else if (d.type === 'train_metrics') {
-            setBatch(null);
-            setLatest(d);
-            setPhase(d.phase);
-            setMetrics(prev => [...prev.slice(-99), d]);
-          } else if (d.type === 'train_status') {
-            setStatus(d.status);
-            if (d.phase) setPhase(d.phase);
-          }
-        };
-        window.addEventListener('ws_message', handler);
-        return () => window.removeEventListener('ws_message', handler);
-      }, []);
-
-      const running = status === 'training' || status === 'loading_data';
-      const paused  = status === 'paused';
-      const epochPct = latest.total_epochs ? (latest.epoch / latest.total_epochs) * 100 : 0;
+    function TrainPanel({ state, batch, connected, dataDir, setDataDir, downloadDir }) {
+      const [error, setError] = useState(null);
+      const [chart, setChart] = useState('accuracy');
+      const { status, history } = state;
+      const paused = status === 'paused';
+      const busy = paused || status === 'training' || status === 'loading_data';
+      const message = error || (status === 'error' && (state.message || 'Training failed'));
+      const phase = `phase ${state.phase} of 2 (${state.phase === 2 ? 'fine-tuning' : 'classifier'})`;
+      const epoch = batch?.epoch || state.epoch || 1;
+      const note = {
+        loading_data: 'Loading photos', training: `Training, ${phase}, epoch ${epoch}`, paused: `Paused, ${phase}, epoch ${epoch}`,
+        done: 'Finished. Try your model under Identify.', stopped: 'Stopped',
+      }[status];
+      const device = state.device && {
+        CUDA: `Trains on your graphics card (${state.device_name}).`,
+        MPS: `Trains on this Mac’s GPU (${state.device_name}). Large datasets take days; an NVIDIA card is much faster.`,
+        CPU: 'No supported graphics card found, so this trains on the processor. Only practical for very small datasets.',
+      }[state.device];
 
       return (
-        <div className="glass glow-purple rounded-3xl border border-white/[0.08] p-6 flex flex-col gap-5">
-          {/* Header */}
-          <div className="flex items-start justify-between">
-            <div>
-              <h2 className="text-base font-bold text-white">Model Training</h2>
-              <p className="text-xs text-slate-500 mt-0.5">MobileNetV2 · Transfer Learning</p>
-            </div>
-            <div className="flex items-center gap-2">
-              {deviceInfo && (
-                <span className={`text-xs px-2 py-1 rounded-lg font-mono font-semibold ${
-                  deviceInfo.type === 'CUDA'
-                    ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/20'
-                    : 'bg-amber-950/60 text-amber-400 border border-amber-500/20'
-                }`} title={deviceInfo.name}>
-                  {deviceInfo.type === 'CUDA' ? 'GPU' : 'CPU'}
-                </span>
-              )}
-              <span className="text-xs bg-white/[0.06] text-slate-400 px-2 py-1 rounded-lg font-mono">
-                Phase {phase}/2
-              </span>
-              <Badge status={status} />
-            </div>
-          </div>
-
-          {/* Metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <MetricCard label="Loss"     value={latest.loss}         color="text-rose-400" />
-            <MetricCard label="Accuracy" value={latest.accuracy}     color="text-violet-400" />
-            <MetricCard label="Val Loss" value={latest.val_loss}     color="text-orange-400" />
-            <MetricCard label="Val Acc"  value={latest.val_accuracy} color="text-emerald-400" />
-          </div>
-
-          {/* Hardware load */}
-          {(hwStats.cpu !== null || hwStats.gpu !== null) && (
-            <div className="grid grid-cols-2 gap-3">
-              {hwStats.cpu !== null && (
-                <div className="bg-white/[0.03] rounded-2xl p-3 border border-white/[0.06]">
-                  <div className="flex justify-between items-center mb-1.5">
-                    <span className="text-xs text-slate-500 font-medium">CPU Load</span>
-                    <span className="text-xs font-mono font-semibold text-amber-400">{hwStats.cpu}%</span>
-                  </div>
-                  <div className="w-full bg-white/[0.06] rounded-full h-1.5">
-                    <div className="h-1.5 rounded-full bg-amber-500 transition-all duration-700"
-                      style={{ width: `${hwStats.cpu}%` }} />
-                  </div>
-                </div>
-              )}
-              {hwStats.gpu !== null && (
-                <div className="bg-white/[0.03] rounded-2xl p-3 border border-white/[0.06]">
-                  <div className="flex justify-between items-center mb-1.5">
-                    <span className="text-xs text-slate-500 font-medium">GPU Compute</span>
-                    <span className="text-xs font-mono font-semibold text-emerald-400">{hwStats.gpu}%</span>
-                  </div>
-                  <div className="w-full bg-white/[0.06] rounded-full h-1.5">
-                    <div className="h-1.5 rounded-full bg-emerald-500 transition-all duration-700"
-                      style={{ width: `${hwStats.gpu}%` }} />
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Chart */}
-          <div className="bg-white/[0.03] rounded-2xl p-4 border border-white/[0.06]">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs text-slate-500 font-medium">Training History</span>
-              <div className="flex gap-1 bg-white/[0.05] p-0.5 rounded-lg">
-                {['accuracy', 'loss'].map(m => (
-                  <button key={m} onClick={() => setChart(m)}
-                    className={`px-3 py-1 rounded-md text-xs font-medium transition ${
-                      chart === m ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
-                    }`}>
-                    {m.charAt(0).toUpperCase() + m.slice(1)}
-                  </button>
-                ))}
+        <section className="panel train" aria-labelledby="h-train">
+          <div className="head">
+            <Title icon="train">Train model</Title>
+            {busy ? (
+              <div className="btns">
+                {paused
+                  ? <button className="btn main" onClick={() => post('/train/resume')}>Resume</button>
+                  : <button className="btn" onClick={() => post('/train/pause')}>Pause</button>}
+                <button className="btn stop" onClick={() => post('/train/stop')}>Stop training</button>
               </div>
-            </div>
-            <div className="h-36">
-              <LineChart
-                data={metrics}
-                keys={chart === 'accuracy' ? ['accuracy', 'val_accuracy'] : ['loss', 'val_loss']}
-                colors={chart === 'accuracy' ? ['#818cf8', '#34d399'] : ['#f87171', '#fb923c']}
-              />
-            </div>
-            <div className="flex gap-5 mt-3 justify-center text-xs text-slate-500">
-              {chart === 'accuracy' ? (
-                <>
-                  <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-indigo-400 inline-block rounded" />Train</span>
-                  <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-emerald-400 inline-block rounded" />Validation</span>
-                </>
-              ) : (
-                <>
-                  <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-rose-400 inline-block rounded" />Train</span>
-                  <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-orange-400 inline-block rounded" />Validation</span>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Epoch + batch progress */}
-          {(running || paused) && (
-            <div className="space-y-3">
-              {/* Epoch bar */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs text-slate-500">
-                  <span>Epoch {(batch && batch.epoch) || latest.epoch || 0} / {latest.total_epochs ?? 50}</span>
-                  <span>{epochPct.toFixed(0)}%</span>
-                </div>
-                <ProgressBar pct={epochPct} color={paused ? 'bg-orange-500' : 'bg-violet-500'} />
-              </div>
-
-              {/* Batch bar */}
-              {batch && batch.total_batches > 0 && (
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs text-slate-600">
-                    <span className={batch.is_train ? 'text-violet-400' : 'text-blue-400'}>
-                      {batch.is_train ? 'Training' : 'Validating'} — batch {batch.batch} / {batch.total_batches}
-                    </span>
-                    <span className="tabular-nums">
-                      loss {batch.running_loss.toFixed(4)}
-                      {' · '}
-                      acc {(batch.running_acc * 100).toFixed(1)}%
-                    </span>
-                  </div>
-                  <ProgressBar thin
-                    pct={(batch.batch / batch.total_batches) * 100}
-                    color={batch.is_train ? 'bg-violet-400' : 'bg-blue-400'}
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Controls */}
-          <div className="flex gap-3 pt-1">
-            {!running && !paused && (
-              <button onClick={() => api('/train/start')} disabled={!connected}
-                className="flex-1 py-3 rounded-2xl bg-violet-600 hover:bg-violet-500 active:bg-violet-700 disabled:opacity-30 disabled:cursor-not-allowed text-white font-semibold text-sm transition">
-                Start Training
-              </button>
-            )}
-            {running && (
-              <button onClick={() => api('/train/pause')}
-                className="flex-1 py-3 rounded-2xl bg-orange-600/80 hover:bg-orange-500 text-white font-semibold text-sm transition">
-                Pause
-              </button>
-            )}
-            {paused && (
-              <button onClick={() => api('/train/resume')}
-                className="flex-1 py-3 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-sm transition">
-                Resume
-              </button>
-            )}
-            {(running || paused) && (
-              <button onClick={() => api('/train/stop')}
-                className="px-6 py-3 rounded-2xl bg-red-700/60 hover:bg-red-600 text-white font-semibold text-sm transition border border-red-500/20">
-                Stop
-              </button>
-            )}
-          </div>
-        </div>
-      );
-    }
-
-    // ── Download Panel ───────────────────────────────────────────────
-    function DownloadPanel({ connected }) {
-      const [status, setStatus]             = useState('idle');
-      const [overall, setOverall]           = useState(0);
-      const [dlCount, setDlCount]           = useState(0);
-      const [dlTotal, setDlTotal]           = useState(0);
-      const [speciesList, setSpeciesList]   = useState([]);
-      const [activeIdx, setActiveIdx]       = useState(null);
-      const [dlTab, setDlTab]               = useState('both'); // 'animals' | 'plants' | 'both'
-      const [animalLimit, setAnimalLimit]   = useState(1250);
-      const [plantLimit, setPlantLimit]     = useState(1250);
-      const [photosPerSp, setPhotosPerSp]   = useState(100);
-      const [wikiStatus, setWikiStatus]     = useState('idle');
-      const [wikiDone, setWikiDone]         = useState(0);
-      const [wikiTotal, setWikiTotal]       = useState(0);
-      const [wikiCurrent, setWikiCurrent]   = useState('');
-      const listRef = useRef(null);
-
-      useEffect(() => {
-        const handler = ({ detail: d }) => {
-          if (d.type === 'wiki_refresh_all') {
-            setWikiStatus(d.status);
-            setWikiDone(d.done ?? 0);
-            setWikiTotal(d.total ?? 0);
-            setWikiCurrent(d.current ?? '');
-          } else if (d.type === 'download_status') {
-            setStatus(d.status === 'fetching_species' ? 'fetching' : d.status);
-          } else if (d.type === 'download_init') {
-            setStatus('running');
-            const total = d.photos_per_species ?? 50;
-            setSpeciesList(d.species.map(name => ({
-              name, pct: 0, downloaded: 0, total, done: false, skipped: false
-            })));
-          } else if (d.type === 'download_species_start') {
-            setActiveIdx(d.species_idx);
-          } else if (d.type === 'download_progress') {
-            setOverall(d.overall_pct);
-            setDlCount(d.overall_downloaded);
-            setDlTotal(d.overall_total);
-            setSpeciesList(prev => {
-              const next = [...prev];
-              if (next[d.species_idx]) {
-                next[d.species_idx] = { ...next[d.species_idx], pct: d.species_pct, downloaded: d.downloaded };
-              }
-              return next;
-            });
-          } else if (d.type === 'download_species_done') {
-            setOverall(d.overall_pct);
-            setDlCount(d.overall_downloaded ?? dlCount);
-            setDlTotal(d.overall_total ?? dlTotal);
-            setActiveIdx(null);
-            setSpeciesList(prev => {
-              const next = [...prev];
-              if (next[d.species_idx]) {
-                next[d.species_idx] = {
-                  ...next[d.species_idx], pct: 100,
-                  downloaded: d.downloaded, done: true, skipped: d.skipped
-                };
-              }
-              return next;
-            });
-          }
-        };
-        window.addEventListener('ws_message', handler);
-        return () => window.removeEventListener('ws_message', handler);
-      }, [dlCount, dlTotal]);
-
-      // Auto-scroll active species into view
-      useEffect(() => {
-        if (activeIdx != null && listRef.current) {
-          const el = listRef.current.children[activeIdx];
-          el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
-      }, [activeIdx]);
-
-      const isRunning  = status === 'running' || status === 'fetching';
-      const doneCount  = speciesList.filter(s => s.done).length;
-
-      const dlStatusLabel = {
-        idle: 'Idle', fetching: 'Fetching Species', running: 'Downloading',
-        done: 'Complete ✓', stopped: 'Stopped',
-      }[status] || status;
-
-      return (
-        <div className="glass glow-blue rounded-3xl border border-white/[0.08] p-6 flex flex-col gap-5">
-          {/* Header */}
-          <div className="flex items-start justify-between">
-            <div>
-              <h2 className="text-base font-bold text-white">Data Downloader</h2>
-              <p className="text-xs text-slate-500 mt-0.5">iNaturalist · Research Grade</p>
-            </div>
-            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
-              isRunning ? 'bg-blue-950/60 text-blue-300' :
-              status === 'done' ? 'bg-emerald-950/60 text-emerald-300' :
-              status === 'stopped' ? 'bg-red-950/60 text-red-400' :
-              'bg-slate-800 text-slate-400'
-            }`}>
-              {isRunning && <span className="w-1.5 h-1.5 rounded-full bg-blue-400 pulse" />}
-              {dlStatusLabel}
-            </span>
-          </div>
-
-          {/* Stats */}
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              { label: 'Overall', value: `${overall.toFixed(1)}%`, color: 'text-blue-400' },
-              { label: 'Species Done', value: `${doneCount}/${speciesList.length}`, color: 'text-violet-400' },
-              { label: 'Photos', value: dlCount.toLocaleString(), color: 'text-emerald-400' },
-            ].map(({ label, value, color }) => (
-              <div key={label} className="bg-white/[0.04] rounded-2xl p-4 border border-white/[0.07]">
-                <div className="text-xs text-slate-500 font-medium mb-1">{label}</div>
-                <div className={`text-xl font-bold tabular-nums ${color}`}>{value}</div>
-              </div>
-            ))}
-          </div>
-
-          {/* Overall progress */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-xs text-slate-500">
-              <span>Overall Progress</span>
-              <span>{dlCount.toLocaleString()} / {dlTotal.toLocaleString()} photos</span>
-            </div>
-            <ProgressBar pct={overall} color="bg-blue-500" />
-          </div>
-
-          {/* Per-species list */}
-          <div className="bg-white/[0.03] rounded-2xl border border-white/[0.06] overflow-hidden flex-1 flex flex-col min-h-0">
-            <div className="px-4 py-2.5 border-b border-white/[0.06] flex justify-between text-xs text-slate-500 font-medium">
-              <span>Per-Species Progress</span>
-              <span>{speciesList.length} species</span>
-            </div>
-            <div className="overflow-y-auto divide-y divide-white/[0.04]" ref={listRef}
-              style={{ maxHeight: '260px' }}>
-              {speciesList.length === 0 ? (
-                <div className="px-4 py-10 text-center text-slate-600 text-sm">
-                  Start download to see per-species progress
-                </div>
-              ) : speciesList.map((sp, i) => (
-                <div key={i}
-                  className={`px-4 py-3 fade-in transition ${i === activeIdx ? 'bg-blue-900/10' : ''}`}>
-                  <div className="flex justify-between text-xs mb-1.5">
-                    <span className={`font-medium truncate max-w-[70%] ${
-                      sp.done && sp.skipped ? 'text-slate-600' :
-                      sp.done ? 'text-emerald-400' :
-                      i === activeIdx ? 'text-blue-300' : 'text-slate-400'
-                    }`}>
-                      {sp.name.replace(/_/g, ' ')}
-                    </span>
-                    <span className="text-slate-600 shrink-0 ml-2">
-                      {sp.skipped ? 'cached' : `${sp.downloaded}/${sp.total}`}
-                    </span>
-                  </div>
-                  <ProgressBar thin pct={sp.pct}
-                    color={
-                      sp.done && sp.skipped ? 'bg-slate-700' :
-                      sp.done ? 'bg-emerald-500' :
-                      i === activeIdx ? 'bg-blue-500' : 'bg-slate-700'
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Config inputs */}
-          {!isRunning && (
-            <div className="flex flex-col gap-3">
-              {/* Kingdom tabs */}
-              <div className="flex rounded-xl bg-white/[0.04] border border-white/[0.07] p-1 gap-1">
-                {[
-                  { id: 'animals', label: '🐾 Animals' },
-                  { id: 'plants',  label: '🌿 Plants'  },
-                  { id: 'both',    label: '⚡ Both'    },
-                ].map(t => (
-                  <button key={t.id} onClick={() => setDlTab(t.id)}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition ${
-                      dlTab === t.id
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}>
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Per-kingdom species inputs */}
-              <div className="grid gap-3" style={{ gridTemplateColumns: dlTab === 'both' ? '1fr 1fr' : '1fr' }}>
-                {(dlTab === 'animals' || dlTab === 'both') && (
-                  <div className="bg-white/[0.04] rounded-2xl p-3 border border-white/[0.07]">
-                    <label className="text-xs text-slate-500 font-medium block mb-1.5">🐾 Animal species</label>
-                    <input type="number" value={animalLimit} min={1} max={999999}
-                      onChange={e => setAnimalLimit(Math.max(1, Number(e.target.value)))}
-                      className="w-full bg-transparent text-white text-lg font-bold outline-none tabular-nums" />
-                  </div>
-                )}
-                {(dlTab === 'plants' || dlTab === 'both') && (
-                  <div className="bg-white/[0.04] rounded-2xl p-3 border border-white/[0.07]">
-                    <label className="text-xs text-slate-500 font-medium block mb-1.5">🌿 Plant species</label>
-                    <input type="number" value={plantLimit} min={1} max={999999}
-                      onChange={e => setPlantLimit(Math.max(1, Number(e.target.value)))}
-                      className="w-full bg-transparent text-white text-lg font-bold outline-none tabular-nums" />
-                  </div>
-                )}
-              </div>
-
-              {/* Photos per species — always visible */}
-              <div className="bg-white/[0.04] rounded-2xl p-3 border border-white/[0.07]">
-                <label className="text-xs text-slate-500 font-medium block mb-1.5">Photos / species</label>
-                <input type="number" value={photosPerSp} min={1} max={999999}
-                  onChange={e => setPhotosPerSp(Math.max(1, Number(e.target.value)))}
-                  className="w-full bg-transparent text-white text-lg font-bold outline-none tabular-nums" />
-              </div>
-            </div>
-          )}
-
-          {/* Controls */}
-          <div className="flex gap-3 pt-1">
-            {!isRunning ? (
-              <button
-                onClick={() => fetch('/download/start', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    animal_limit:       dlTab === 'plants'  ? 0 : animalLimit,
-                    plant_limit:        dlTab === 'animals' ? 0 : plantLimit,
-                    photos_per_species: photosPerSp,
-                  }),
-                })}
-                disabled={!connected}
-                className="flex-1 py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-30 disabled:cursor-not-allowed text-white font-semibold text-sm transition">
-                {status === 'done' ? 'Re-download' : 'Start Download'}
-              </button>
             ) : (
-              <button onClick={() => api('/download/stop')}
-                className="flex-1 py-3 rounded-2xl bg-red-700/60 hover:bg-red-600 text-white font-semibold text-sm transition border border-red-500/20">
-                Stop Download
-              </button>
+              <button className="btn main" disabled={!connected}
+                onClick={async () => setError(await post('/train/start', { data_dir: dataDir }))}>Start training</button>
             )}
           </div>
-
-          {/* Wiki refresh-all */}
-          <div className="border-t border-white/[0.06] pt-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-semibold text-white">Re-download Wiki Info</p>
-                <p className="text-xs text-slate-500 mt-0.5">Refreshes Wikipedia data for all downloaded species</p>
-              </div>
-              {wikiStatus === 'running' ? (
-                <button onClick={() => api('/wiki_refresh_all/stop')}
-                  className="px-4 py-2 rounded-xl bg-red-700/60 hover:bg-red-600 text-white text-xs font-semibold transition border border-red-500/20">
-                  Stop
-                </button>
-              ) : (
-                <button onClick={() => api('/wiki_refresh_all/start')}
-                  disabled={!connected || isRunning}
-                  className="px-4 py-2 rounded-xl bg-emerald-700/80 hover:bg-emerald-600 disabled:opacity-30 disabled:cursor-not-allowed text-white text-xs font-semibold transition">
-                  {wikiStatus === 'done' ? 'Refresh Again' : 'Refresh Wiki'}
-                </button>
-              )}
-            </div>
-            {wikiStatus === 'running' && (
-              <div>
-                <div className="flex justify-between text-xs text-slate-400 mb-1">
-                  <span className="truncate max-w-[60%]">{wikiCurrent.replace(/_/g, ' ')}</span>
-                  <span>{wikiDone} / {wikiTotal}</span>
+          {message && <p role="alert" className="alarm">{message}</p>}
+          {note && (
+            <div className="group row">
+              <p className="eta">{note}</p>
+              {batch && <>
+                <Bar value={batch.batch / batch.total_batches * 100} kind={paused ? 'paused' : ''} />
+                <div className="under">
+                  <span>{batch.is_train ? 'Training' : 'Validating'}: batch {count(batch.batch)} of {count(batch.total_batches)}</span>
+                  <span>Accuracy {pct(batch.running_acc)}, loss {batch.running_loss.toFixed(3)}</span>
                 </div>
-                <ProgressBar pct={wikiTotal > 0 ? Math.round(wikiDone / wikiTotal * 100) : 0} color="bg-emerald-500" />
+              </>}
+            </div>
+          )}
+
+          {(!busy || state.data_dir) && (
+            <FolderField id="train-dir" label="Train on photos in" value={busy ? state.data_dir : dataDir} onChange={setDataDir} disabled={busy} refresh={status}>
+              {!busy && dataDir !== downloadDir && (
+                <button className="text-btn" style={{ marginTop: 6 }} onClick={() => setDataDir(downloadDir)}>Use download folder</button>
+              )}
+            </FolderField>
+          )}
+
+          <dl className="group figures">
+            <div><dt>Accuracy</dt><dd>{pct(state.accuracy)}</dd></div>
+            <div><dt>Validation accuracy</dt><dd>{pct(state.val_accuracy)}</dd></div>
+            <div><dt>Loss</dt><dd>{state.loss?.toFixed(3) ?? '–'}</dd></div>
+            <div><dt>Validation loss</dt><dd>{state.val_loss?.toFixed(3) ?? '–'}</dd></div>
+          </dl>
+
+          {history.length > 0 ? (
+            <div className="group row">
+              <div className="chart-head">
+                <span>History by epoch</span>
+                <div className="seg" role="group" aria-label="Chart">
+                  {[['accuracy', 'Accuracy'], ['loss', 'Loss']].map(([id, name]) => (
+                    <button key={id} aria-pressed={chart === id} onClick={() => setChart(id)}>{name}</button>
+                  ))}
+                </div>
               </div>
-            )}
-            {wikiStatus === 'done' && (
-              <p className="text-xs text-emerald-400">&#10003; Done — {wikiDone} species updated</p>
-            )}
-            {wikiStatus === 'stopped' && (
-              <p className="text-xs text-slate-400">Stopped at {wikiDone} / {wikiTotal}</p>
-            )}
-          </div>
-        </div>
+              <LineChart data={history} percent={chart === 'accuracy'} series={[
+                { key: chart, name: 'Training', color: 'var(--orange)', ink: 'var(--second)' },
+                { key: `val_${chart}`, name: 'Validation', color: 'var(--glow-b)', ink: 'var(--tint)', fill: true },
+              ]} />
+            </div>
+          ) : <p className="foot">The accuracy chart appears after the first epoch.</p>}
+
+          {(device || (busy && state.cpu != null)) && (
+            <p className="foot">{device}{busy && state.cpu != null && ` CPU ${state.cpu}%${state.gpu != null ? `, GPU ${state.gpu}%` : ''}.`}</p>
+          )}
+        </section>
       );
     }
 
-    // ── Camera Modal ─────────────────────────────────────────────────
+    // ── Identify ─────────────────────────────────────────────────────
     function CameraModal({ onCapture, onClose }) {
-      const videoRef  = useRef(null);
-      const streamRef = useRef(null);
-      const [err, setErr] = useState(null);
-
+      const video = useRef(null);
+      const [error, setError] = useState(null);
       useEffect(() => {
+        let stream, closed = false;
         navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
-          .then(stream => {
-            streamRef.current = stream;
-            if (videoRef.current) videoRef.current.srcObject = stream;
+          .then(s => {
+            stream = s;
+            if (closed) s.getTracks().forEach(t => t.stop());
+            else video.current.srcObject = s;
           })
-          .catch(() => setErr('Camera unavailable or permission denied.'));
-        return () => {
-          if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
-        };
+          .catch(() => setError('The camera is unavailable, or the browser was not allowed to use it.'));
+        return () => { closed = true; stream?.getTracks().forEach(t => t.stop()); };
       }, []);
-
       const capture = () => {
-        const v = videoRef.current;
-        if (!v) return;
-        const canvas = document.createElement('canvas');
-        canvas.width  = v.videoWidth;
-        canvas.height = v.videoHeight;
+        const v = video.current, canvas = document.createElement('canvas');
+        if (!v.videoWidth) return;
+        canvas.width = v.videoWidth; canvas.height = v.videoHeight;
         canvas.getContext('2d').drawImage(v, 0, 0);
-        canvas.toBlob(blob => {
-          onCapture(new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
-        }, 'image/jpeg', 0.92);
+        canvas.toBlob(b => onCapture(new File([b], 'photo.jpg', { type: 'image/jpeg' })), 'image/jpeg', 0.92);
       };
-
       return (
-        <div className="fixed inset-0 bg-black/90 z-50 flex flex-col items-center justify-center gap-5 p-6">
-          {err ? (
-            <div className="text-center space-y-4">
-              <p className="text-slate-400 text-sm">{err}</p>
-              <button onClick={onClose}
-                className="px-6 py-2 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-sm font-semibold transition">
-                Close
-              </button>
-            </div>
-          ) : (
-            <>
-              <video ref={videoRef} autoPlay playsInline
-                className="rounded-2xl w-full max-w-md max-h-[60vh] object-cover bg-black" />
-              <div className="flex gap-4">
-                <button onClick={capture}
-                  className="px-8 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition">
-                  Capture
-                </button>
-                <button onClick={onClose}
-                  className="px-8 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-semibold text-sm transition">
-                  Cancel
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      );
-    }
-
-    // ── Wiki Modal ───────────────────────────────────────────────────
-    function WikiModal({ species, commonName, onClose }) {
-      const [data, setData]         = useState(null);
-      const [imgErr, setImgErr]     = useState(false);
-      const [refreshing, setRefreshing] = useState(false);
-
-      const loadWiki = useCallback((key) => {
-        setData(null); setImgErr(false);
-        fetch(`/wiki_data/${key}`)
-          .then(r => r.ok ? r.json() : null)
-          .then(setData)
-          .catch(() => setData(null));
-      }, []);
-
-      useEffect(() => {
-        if (!species) return;
-        loadWiki(species.replace(/ /g, '_'));
-      }, [species]);
-
-      const handleRefresh = () => {
-        const key = species.replace(/ /g, '_');
-        setRefreshing(true);
-        fetch(`/wiki_refresh/${key}`, { method: 'POST' })
-          .then(r => r.ok ? r.json() : null)
-          .then(d => { setData(d); setImgErr(false); })
-          .catch(() => loadWiki(key))
-          .finally(() => setRefreshing(false));
-      };
-
-      if (!species) return null;
-      const imgSrc = `/wiki_img/${species.replace(/ /g, '_')}`;
-      const facts  = data && data.facts;
-
-      return (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
-          onClick={onClose}>
-          <div className="glass rounded-3xl border border-white/[0.1] p-6 max-w-lg w-full max-h-[80vh] overflow-y-auto"
-            onClick={e => e.stopPropagation()}>
-
-            {/* Header */}
-            <div className="flex items-start justify-between mb-4">
-              <div>
-                {commonName && <h3 className="text-lg font-bold text-white">{commonName}</h3>}
-                <p className="text-sm italic text-slate-400">{species}</p>
-                {data && data.description && !commonName && (
-                  <p className="text-xs text-slate-500 mt-0.5">{data.description}</p>
-                )}
-              </div>
-              <div className="flex items-center gap-2 ml-4 shrink-0">
-                <button onClick={handleRefresh} disabled={refreshing}
-                  title="Re-download wiki info"
-                  className="text-slate-500 hover:text-emerald-400 disabled:opacity-40 transition text-base leading-none"
-                  style={{ fontSize: '1rem' }}>
-                  {refreshing ? (
-                    <span className="inline-block w-4 h-4 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin align-middle" />
-                  ) : '\u21bb'}
-                </button>
-                <button onClick={onClose}
-                  className="text-slate-500 hover:text-white text-xl leading-none">&times;</button>
-              </div>
-            </div>
-
-            {/* Thumbnail */}
-            {data && data.has_image && !imgErr && (
-              <img src={imgSrc} alt={species}
-                className="w-full rounded-2xl object-cover mb-4 max-h-56"
-                onError={() => setImgErr(true)} />
-            )}
-
-            {/* Facts badges */}
-            {facts && (
-              <div className="flex flex-wrap gap-2 mb-4">
-                {facts.venomous  && <span className="px-3 py-1 rounded-full text-xs font-semibold bg-red-950/60 text-red-300 border border-red-500/20">Venomous</span>}
-                {facts.poisonous && <span className="px-3 py-1 rounded-full text-xs font-semibold bg-orange-950/60 text-orange-300 border border-orange-500/20">Poisonous</span>}
-                {facts.dangerous && !facts.venomous && !facts.poisonous && (
-                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-950/60 text-amber-300 border border-amber-500/20">Dangerous</span>
-                )}
-                {facts.predator  && <span className="px-3 py-1 rounded-full text-xs font-semibold bg-violet-950/60 text-violet-300 border border-violet-500/20">Predator</span>}
-                {facts.carnivore && !facts.predator && <span className="px-3 py-1 rounded-full text-xs font-semibold bg-rose-950/60 text-rose-300 border border-rose-500/20">Carnivore</span>}
-                {!facts.venomous && !facts.poisonous && !facts.dangerous && !facts.predator && !facts.carnivore && (
-                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-500/20">Generally harmless</span>
-                )}
-                {facts.size && (
-                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-blue-950/60 text-blue-300 border border-blue-500/20">
-                    Size: {facts.size}
-                  </span>
-                )}
-                {facts.mass && (
-                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-white/10">
-                    Mass: {facts.mass}
-                  </span>
-                )}
-                {facts.speed && (
-                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-cyan-950/60 text-cyan-300 border border-cyan-500/20">
-                    Speed: {facts.speed}
-                  </span>
-                )}
-                {facts.lifespan && (
-                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-teal-950/60 text-teal-300 border border-teal-500/20">
-                    Lifespan: {facts.lifespan}
-                  </span>
-                )}
-              </div>
-            )}
-            {facts && facts.habitat && (
-              <p className="text-xs text-slate-400 mb-3 leading-relaxed capitalize">
-                <span className="text-slate-500 mr-1">&#127758;</span>{facts.habitat}
-              </p>
-            )}
-
-            {/* Article text */}
-            {data && data.extract_html ? (
-              <div className="text-sm text-slate-300 leading-relaxed wiki-extract"
-                dangerouslySetInnerHTML={{ __html: data.extract_html }} />
-            ) : (
-              <p className="text-slate-500 text-sm mt-2">
-                {data === null ? 'Loading\u2026' : 'Wikipedia article not available offline. Run a download to fetch it.'}
-              </p>
-            )}
+        <Modal label="Camera" onClose={onClose}>
+          {error ? <p className="alarm">{error}</p> : <video ref={video} autoPlay playsInline muted />}
+          <div className="btns">
+            {!error && <button className="btn main grow" onClick={capture}>Take photo</button>}
+            <button className="btn" onClick={onClose}>{error ? 'Close' : 'Cancel'}</button>
           </div>
-        </div>
+        </Modal>
       );
     }
 
-    // ── Inference Panel ──────────────────────────────────────────────
-    function InferencePanel() {
-      const [preview, setPreview]         = useState(null);
-      const [results, setResults]         = useState([]);
-      const [loading, setLoading]         = useState(false);
-      const [error, setError]             = useState(null);
-      const [dragging, setDragging]       = useState(false);
-      const [wikiSpecies, setWikiSpecies] = useState(null);
-      const [wikiCommon, setWikiCommon]   = useState('');
-      const [cameraOpen, setCameraOpen]   = useState(false);
-      const inputRef   = useRef(null);
-      const captureRef = useRef(null);
+    function ArticleModal({ species, commonName, onClose }) {
+      const key = species.replace(/ /g, '_');
+      const [data, setData]   = useState(null);
+      const [state, setState] = useState('loading');
+      const [photo, setPhoto] = useState(true);
+      const load = (path, opts) => {
+        setState('loading');
+        return fetch(path, opts).then(r => r.ok ? r.json() : Promise.reject())
+          .then(d => { setData(d); setPhoto(true); setState('ready'); })
+          .catch(() => setState('missing'));
+      };
+      useEffect(() => { load(`/wiki_data/${key}`); }, [key]);
+      const f = data?.facts || {};
+      const risks = ['venomous', 'poisonous', 'dangerous'].filter(k => f[k]);
+      const rows = ['size', 'mass', 'speed', 'lifespan', 'habitat'].filter(k => f[k]);
+      return (
+        <Modal label={commonName || species} onClose={onClose} scroll>
+          <header>
+            <div><h2 style={{ fontSize: 26 }}>{commonName || species}</h2>{commonName && <em className="soft">{species}</em>}</div>
+            <button className="btn slim" onClick={onClose}>Close</button>
+          </header>
+          {data?.has_image && photo && <img className="photo" src={`/wiki_img/${key}`} alt={species} onError={() => setPhoto(false)} />}
+          {risks.length > 0 && <p className="alarm"><strong>The article mentions: {risks.join(', ')}</strong></p>}
+          {rows.length > 0 && (
+            <dl className="group facts">{rows.map(k => <div className="row" key={k}><dt>{k[0].toUpperCase() + k.slice(1)}</dt><dd>{f[k]}</dd></div>)}</dl>
+          )}
+          {data?.extract_html && <div className="group row article" dangerouslySetInnerHTML={{ __html: data.extract_html }} />}
+          {state === 'loading' && !data && <p className="soft">Loading</p>}
+          {state === 'missing' && <p className="soft">{data ? 'Wikipedia could not be reached. Showing the saved article.' : 'No saved article for this species.'}</p>}
+          <button className="btn slim" disabled={state === 'loading'} onClick={() => load(`/wiki_refresh/${key}`, { method: 'POST' })}>
+            {data ? 'Update article' : 'Get article'}
+          </button>
+        </Modal>
+      );
+    }
 
-      const runInference = async (file) => {
-        setError(null);
-        setResults([]);
-        setLoading(true);
+    function IdentifyPanel() {
+      const [preview, setPreview] = useState(null);
+      const [results, setResults] = useState([]);
+      const [loading, setLoading] = useState(false);
+      const [error, setError]     = useState(null);
+      const [over, setOver]       = useState(false);
+      const [article, setArticle] = useState(null);
+      const [camera, setCamera]   = useState(false);
+      const picker = useRef(null), snap = useRef(null);
+
+      const identify = async (file) => {
+        if (!file || loading) return;
+        if (!file.type.startsWith('image/')) { setError('Choose an image file'); return; }
+        if (preview) URL.revokeObjectURL(preview);
+        setPreview(URL.createObjectURL(file)); setError(null); setResults([]); setLoading(true);
         const form = new FormData();
         form.append('file', file);
         try {
-          const res = await fetch('/infer?top_k=5', { method: 'POST', body: form });
-          if (!res.ok) {
-            const j = await res.json();
-            throw new Error(j.detail || 'Inference failed');
-          }
-          const { predictions } = await res.json();
-          setResults(predictions);
-        } catch (e) {
-          setError(e.message);
-        } finally {
-          setLoading(false);
-        }
+          const r = await fetch('/infer?top_k=5', { method: 'POST', body: form });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(r.status === 404 ? 'There is no trained model yet. Train one first.' : r.status === 409 ? j.detail : 'This photo could not be read');
+          setResults(j.predictions);
+        } catch (e) { setError(e instanceof TypeError ? 'The server is not responding' : e.message); }
+        setLoading(false);
       };
-
-      const onFile = (file) => {
-        if (!file || !file.type.startsWith('image/')) return;
-        setPreview(URL.createObjectURL(file));
-        runInference(file);
-      };
-
-      const onDrop = (e) => {
-        e.preventDefault();
-        setDragging(false);
-        onFile(e.dataTransfer.files[0]);
-      };
-
-      const maxConf = (results[0] && results[0].confidence) || 1;
+      const pick = e => { identify(e.target.files[0]); e.target.value = ''; };
+      const openCamera = () => navigator.mediaDevices?.getUserMedia ? setCamera(true) : snap.current.click();
+      const buttons = (
+        <div className="btns">
+          <button className="btn main" onClick={() => picker.current.click()}>Choose photo</button>
+          <button className="btn" onClick={openCamera}>Use camera</button>
+        </div>
+      );
 
       return (
-        <React.Fragment>
-        <div className="glass rounded-3xl border border-white/[0.08] p-6 flex flex-col gap-5"
-          style={{ boxShadow: '0 0 30px rgba(16,185,129,0.12), 0 1px 0 rgba(255,255,255,0.05) inset' }}>
+        <section className="panel wide identify-panel" aria-labelledby="h-identify">
+          <div className="head">
+            <Title icon="identify">Identify a species</Title>
+            {buttons}
+          </div>
+          <div className="identify">
           <div>
-            <h2 className="text-base font-bold text-white">Identify Species</h2>
-            <p className="text-xs text-slate-500 mt-0.5">Drop an image to run inference</p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            {/* Drop zone */}
-            <div
-              onClick={() => inputRef.current?.click()}
-              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={onDrop}
-              className={`relative cursor-pointer rounded-2xl border-2 border-dashed flex items-center justify-center overflow-hidden transition ${
-                dragging ? 'border-emerald-400 bg-emerald-950/20' : 'border-white/10 hover:border-white/20 bg-white/[0.02]'
-              }`}
-              style={{ minHeight: '180px' }}>
-              {preview ? (
-                <img src={preview} alt="preview"
-                  className="w-full h-full object-cover absolute inset-0 rounded-2xl" />
-              ) : (
-                <div className="text-center p-6 select-none">
-                  <p className="text-sm text-slate-400">Click or drag an image</p>
-                  <p className="text-xs text-slate-600 mt-1">JPG, PNG, WEBP</p>
-                </div>
-              )}
-              {loading && (
-                <div className="absolute inset-0 bg-black/60 flex items-center justify-center rounded-2xl">
-                  <div className="w-8 h-8 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin" />
-                </div>
-              )}
-              <input ref={inputRef} type="file" accept="image/*" className="hidden"
-                onChange={e => onFile(e.target.files[0])} />
-              <input ref={captureRef} type="file" accept="image/*" capture="environment" className="hidden"
-                onChange={e => onFile(e.target.files[0])} />
-              {/* Camera button — bottom-right corner of drop zone */}
-              <button
-                onClick={e => {
-                  e.stopPropagation();
-                  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-                    setCameraOpen(true);
-                  } else {
-                    captureRef.current && captureRef.current.click();
-                  }
-                }}
-                className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 text-xs font-medium transition border border-white/10">
-                Camera
-              </button>
+            <div className={`drop ${over ? 'over' : ''} `}
+              onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+              onDrop={e => { e.preventDefault(); setOver(false); identify(e.dataTransfer.files[0]); }}>
+              {preview ? <img src={preview} alt="Your photo" /> : <p className="soft">Drop a photo here</p>}
             </div>
-
-            {/* Results */}
-            <div className="flex flex-col justify-center gap-2">
-              {error && (
-                <div className="text-xs text-red-400 bg-red-950/30 border border-red-500/20 rounded-xl px-3 py-2">
-                  {error}
-                </div>
-              )}
-              {results.length === 0 && !loading && !error && (
-                <p className="text-slate-600 text-sm text-center">No prediction yet</p>
-              )}
-              {results.map((r, i) => (
-                <div key={i} className="fade-in cursor-pointer hover:bg-white/[0.04] rounded-xl px-2 -mx-2 py-1 transition"
-                  onClick={() => { setWikiSpecies(r.species); setWikiCommon(r.common_name || ''); }}>
-                  <div className="flex justify-between items-start text-xs mb-1">
-                    <span className="flex flex-col">
-                      {r.common_name && (
-                        <span className={`font-semibold not-italic leading-tight ${i === 0 ? 'text-emerald-200' : 'text-slate-300'}`}>
-                          {r.common_name}
-                        </span>
-                      )}
-                      <span className={`italic leading-tight ${i === 0 ? 'text-emerald-400' : 'text-slate-500'}`}>
-                        {r.species}
-                      </span>
-                    </span>
-                    <span className={`tabular-nums shrink-0 ml-2 ${i === 0 ? 'text-emerald-400' : 'text-slate-500'}`}>
-                      {(r.confidence * 100).toFixed(1)}%
-                    </span>
-                  </div>
-                  <div className="h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
-                    <div className="h-full bar rounded-full"
-                      style={{
-                        width: `${(r.confidence / maxConf) * 100}%`,
-                        background: i === 0 ? '#10b981' : '#334155',
-                      }} />
-                  </div>
-                </div>
+            <input ref={picker} type="file" accept="image/*" hidden onChange={pick} />
+            <input ref={snap} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
+          </div>
+          <div aria-live="polite">
+            {loading && <p className="eta">Identifying</p>}
+            {error && <p role="alert" className="alarm" style={{ marginTop: 12 }}>{error}</p>}
+            {!results.length && !loading && !error && <p className="soft">The closest species appear here. Click one to read about it.</p>}
+            {results.length > 0 && <div className="group">
+              {results.map(r => (
+                <button key={r.species} className="match row" onClick={() => setArticle(r)}>
+                  <span className="line">
+                    <span className="who">{r.common_name || r.species}{r.common_name && <em>{r.species}</em>}</span>
+                    <span className="score">{pct(r.confidence)}<span className="chev" aria-hidden="true">›</span></span>
+                  </span>
+                  <Bar value={r.confidence * 100} kind="thin" />
+                </button>
               ))}
-            </div>
+            </div>}
           </div>
-        </div>
-        <WikiModal species={wikiSpecies} commonName={wikiCommon} onClose={() => setWikiSpecies(null)} />
-        {cameraOpen && (
-          <CameraModal
-            onCapture={file => { setCameraOpen(false); onFile(file); }}
-            onClose={() => setCameraOpen(false)}
-          />
-        )}
-        </React.Fragment>
+          </div>
+          {article && <ArticleModal species={article.species} commonName={article.common_name} onClose={() => setArticle(null)} />}
+          {camera && <CameraModal onClose={() => setCamera(false)} onCapture={f => { setCamera(false); identify(f); }} />}
+        </section>
       );
     }
 
-    // ── App root ─────────────────────────────────────────────────────
+    // ── Raspberry Pi ─────────────────────────────────────────────────
+    const Switch = ({ id, label, checked, onChange, disabled }) => (
+      <div className={`row line-field ${disabled ? 'off' : ''}`}>
+        <label htmlFor={id}>{label}</label>
+        <input id={id} type="checkbox" role="switch" className="switch" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
+      </div>
+    );
+
+    // Like post(), but gives back the reply
+    const ask = async (path, body) => {
+      let r;
+      try {
+        r = await fetch(path, body === undefined ? {} : {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+      } catch { throw new Error('The server is not responding'); }
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 404 || r.status === 405) throw new Error('Restart NatiDex to use this page. A running download continues from where it was.');
+      if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Check the address, username and port');
+      return j;
+    };
+
+    function PiPage({ hidden }) {
+      const [host, setHost] = useSaved('natidex.pi.host', '');
+      const [user, setUser] = useSaved('natidex.pi.user', 'pi');
+      const [port, setPort] = useSaved('natidex.pi.port', 22);
+      const [password, setPassword] = useState('');
+      const [pi, setPi]         = useState(null);   // result of the last check
+      const [checking, setChecking] = useState(false);
+      const [error, setError]   = useState(null);
+      const [job, setJob]       = useState({ status: 'idle', log: [] });
+      const [bundle, setBundle] = useState(null);
+      const [options, setOptions] = useState({ camera: 'auto', autostart: false, flip: false, build_on_device: false });
+      const logBox = useRef(null), was = useRef('idle');
+      const target = { host: host.trim(), user: user.trim(), port };
+      const working = job.status === 'running';
+
+      const forget = set => v => { set(v); setPi(null); setError(null); setOptions(o => ({ ...o, build_on_device: false })); };
+      const refresh = async () => {
+        try { const s = await ask('/pi/status'); setJob(s.job); setBundle(s.bundle); }
+        catch (e) { setError(e.message); }
+      };
+      const connect = async () => {
+        setChecking(true); setError(null);
+        try {
+          const found = await ask('/pi/check', target);
+          setPi(found);
+          const c = found.config || {};
+          if (found.state === 'ready') setOptions(o => ({ ...o, build_on_device: o.build_on_device || found.built_here || !found.prebuilt }));
+          // Start from what the Pi already uses, so an update changes nothing by surprise
+          if ('camera' in c) setOptions(o => ({ ...o, camera: ['pi', 'usb'].includes(c.camera) ? c.camera : 'auto',
+                                               autostart: !!c.autostart, flip: !!c.flip }));
+        } catch (e) { setError(e.message); }
+        setChecking(false);
+      };
+      const run = async (path, body) => {
+        setError(null);
+        try { setJob(await ask(path, body)); } catch (e) { setError(e.message); }
+      };
+
+      useEffect(() => { if (!hidden) refresh(); }, [hidden]);
+      useEffect(() => {
+        if (!working) return;
+        const t = setInterval(refresh, 1000);
+        return () => clearInterval(t);
+      }, [working]);
+      useEffect(() => {
+        if (was.current === 'running' && !working) { setPassword(''); if (host) connect(); }
+        was.current = job.status;
+      }, [job.status]);
+      useEffect(() => { if (logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight; }, [job.log.length]);
+
+      const ready = pi?.state === 'ready';
+      const locked = working || checking;
+      const title = {
+        running: job.name === 'setup' ? 'Setting up the Pi' : job.progress != null ? `Sending to the Pi, ${job.progress}%` : options.build_on_device ? 'Building and installing on the device' : 'Installing on the Pi',
+        done: job.name === 'setup' ? 'The Pi is set up' : 'NatiDex is installed',
+        failed: job.name === 'setup' ? 'Setup failed' : 'Install failed', stopped: 'Stopped',
+      }[job.status];
+      return (
+        <main className="page berry" hidden={hidden}>
+          <section className="panel" aria-labelledby="h-pi">
+            <div className="head">
+              <Title icon="pi">Raspberry Pi</Title>
+              <button className={`btn ${ready ? '' : 'main'}`} disabled={!host.trim() || locked} onClick={connect}>
+                {checking ? 'Connecting' : ready ? 'Check again' : 'Connect'}
+              </button>
+            </div>
+            {error && <p role="alert" className="alarm">{error}</p>}
+            <form className="group" onSubmit={e => { e.preventDefault(); if (host.trim() && !locked) connect(); }}>
+              <div className="row line-field"><label htmlFor="pi-host">Address</label>
+                <input id="pi-host" type="text" value={host} placeholder="raspberrypi.local" disabled={locked} spellCheck={false}
+                  autoCapitalize="off" onChange={e => forget(setHost)(e.target.value)} /></div>
+              <div className="row line-field"><label htmlFor="pi-user">Username</label>
+                <input id="pi-user" type="text" value={user} disabled={locked} spellCheck={false} autoCapitalize="off"
+                  onChange={e => forget(setUser)(e.target.value)} /></div>
+              <NumberField id="pi-port" label="SSH port" value={port} onChange={forget(setPort)} max={65535} disabled={locked} />
+              <button type="submit" hidden />
+            </form>
+
+            {!pi && !error && <p className="foot">The Pi needs 64-bit Raspberry Pi OS with SSH turned on, on the same network as this computer.</p>}
+            {pi && !ready && pi.state !== 'password' && <p role="alert" className="alarm">{pi.message}</p>}
+
+            {pi?.state === 'password' && (
+              <>
+                <form className="group" onSubmit={e => { e.preventDefault(); if (password && !locked) run('/pi/setup', { ...target, password }); }}>
+                  <div className="row line-field"><label htmlFor="pi-password">Password</label>
+                    <input id="pi-password" type="password" value={password} disabled={locked} autoComplete="off"
+                      onChange={e => setPassword(e.target.value)} /></div>
+                  <button type="submit" hidden />
+                </form>
+                <button className="btn main" disabled={!password || locked} onClick={() => run('/pi/setup', { ...target, password })}>Set up this Pi</button>
+                <p className="foot">Used once to install a key, so NatiDex can update the Pi without it. The password is not saved.</p>
+              </>
+            )}
+
+            {ready && (
+              <>
+                <div className="group">
+                  <div className="row value"><span>Device</span><span>{pi.model || 'Connected'}</span></div>
+                  <div className="row value"><span>System</span><span>{pi.os}</span></div>
+                  <div className="row value"><span>NatiDex</span><span>{!pi.version ? 'Not installed' : `Version ${pi.version}${pi.running ? ', open now' : ''}`}</span></div>
+                  {pi.version && <div className="row value"><span>Cameras</span><span>{pi.cameras.map(c => c[1]).join(', ') || 'None found'}</span></div>}
+                </div>
+                {pi.message && <p role="alert" className="alarm">{pi.message}</p>}
+                <button className="btn" disabled={locked} onClick={() => run('/pi/setup', target)}>Run setup</button>
+                <p className="foot">Setup adds Pi camera support. Run it once.</p>
+              </>
+            )}
+          </section>
+
+          <section className="panel" aria-labelledby="h-activity">
+            <div className="head">
+              <Title icon="activity">Install and update</Title>
+              {working
+                ? <button className="btn stop" onClick={() => run('/pi/stop', {})}>Stop</button>
+                : <button className="btn main" disabled={!ready || checking || !bundle?.has_model} onClick={() => run('/pi/deploy', { ...target, ...options })}>
+                    {pi?.version ? 'Update NatiDex' : 'Install NatiDex'}</button>}
+            </div>
+            <div className="group">
+              <div className={`row line-field ${locked ? 'off' : ''}`}><label htmlFor="pi-camera">Camera</label>
+                <select id="pi-camera" value={options.camera} disabled={locked} onChange={e => setOptions({ ...options, camera: e.target.value })}>
+                  <option value="auto">Automatic</option><option value="pi">Pi camera</option><option value="usb">USB camera</option>
+                </select></div>
+              <Switch id="pi-flip" label="Camera is upside down" checked={options.flip} disabled={locked} onChange={flip => setOptions({ ...options, flip })} />
+              <Switch id="pi-autostart" label="Open when the Pi starts" checked={options.autostart} disabled={locked} onChange={autostart => setOptions({ ...options, autostart })} />
+            </div>
+
+            <div className="group">
+              <div className={`row line-field ${locked ? 'off' : ''}`}><label htmlFor="pi-build">Build the app</label>
+                <select id="pi-build" value={options.build_on_device ? 'device' : 'here'} disabled={locked}
+                  onChange={e => setOptions({ ...options, build_on_device: e.target.value === 'device' })}>
+                  <option value="here" disabled={ready && !pi.prebuilt}>On this computer</option><option value="device">On the device</option>
+                </select></div>
+            </div>
+            <p className="foot">{ready && !pi.prebuilt
+              ? 'This device has a different system or processor from Raspberry Pi OS, so the app has to be built on it.'
+              : 'Build on the device if it runs another system or processor, or if this computer has no Docker.'}
+              {options.build_on_device && ' The first build is slow and needs internet and 3 GB of free space on the device.'}</p>
+
+            {bundle && (
+              <div className="group">
+                <div className="row value"><span>Model to send</span><span>
+                  {!bundle.has_model ? 'Train a model first' : bundle.new_model ? 'Your newest model, prepared first' : `${count(bundle.species)} species`}</span></div>
+                <div className="row value"><span>App</span><span>{options.build_on_device ? 'Built on the device' : bundle.app ? 'Ready' : 'Built first, needs Docker running'}</span></div>
+              </div>
+            )}
+
+            {job.status === 'done' && job.name === 'deploy' && <p className="foot">{pi?.running ? 'NatiDex restarts itself on the Pi with the new version.' : 'Open NatiDex from the menu on the Pi.'}</p>}
+
+            {title && (
+              <div className="group row" role="status">
+                <p className={`eta ${job.status === 'failed' ? 'alarm' : ''}`}>{title}</p>
+                {job.progress != null && <Bar value={job.progress} />}
+              </div>
+            )}
+            {job.log.length > 0 && <div ref={logBox} className="group row log" tabIndex={0} role="log" aria-label="Output">{job.log.join('\n')}</div>}
+          </section>
+        </main>
+      );
+    }
+
+    // ── App ──────────────────────────────────────────────────────────
     function App() {
-      const [connected, setConnected] = useState(false);
-      const wsRef = useRef(null);
+      const [state, dispatch] = useReducer(reduce, EMPTY);
+      const [connected, setConnected] = useState(null);
+      const [page, setPage] = useSaved('natidex.page', 'dashboard');
+      const [downloadDir, setDownloadDir] = useSaved('natidex.downloadDir', 'data');
+      const [trainDir, setTrainDir]       = useSaved('natidex.trainDir', 'data');
 
       useEffect(() => {
-        // Restore state from server on first load
-        fetch('/status')
-          .then(r => r.json())
-          .then(({ train, download, wiki_refresh }) => {
-            // Restore wiki refresh state
-            if (wiki_refresh && wiki_refresh.status !== 'idle') {
-              window.dispatchEvent(new CustomEvent('ws_message', { detail: { type: 'wiki_refresh_all', ...wiki_refresh } }));
-            }
-            // Replay training state
-            if (train.device) {
-              window.dispatchEvent(new CustomEvent('ws_message', { detail: { type: 'train_info', device: train.device, device_name: train.device_name } }));
-            }
-            if (train.status !== 'idle') {
-              window.dispatchEvent(new CustomEvent('ws_message', { detail: { type: 'train_status', status: train.status, phase: train.phase } }));
-            }
-            if (train.history?.length) {
-              train.history.forEach(h => window.dispatchEvent(new CustomEvent('ws_message', { detail: { type: 'train_metrics', ...h, phase: train.phase, total_epochs: train.total_epochs } })));
-            }
-            // Replay download state
-            if (download.species?.length) {
-              window.dispatchEvent(new CustomEvent('ws_message', { detail: { type: 'download_init', species: download.species.map(s => s.name), photos_per_species: download.species[0]?.total ?? 50 } }));
-              download.species.forEach((sp, i) => {
-                if (sp.done) {
-                  window.dispatchEvent(new CustomEvent('ws_message', { detail: { type: 'download_species_done', species: sp.name, species_idx: i, downloaded: sp.downloaded, total: sp.total, skipped: sp.skipped, overall_pct: download.overall_pct, overall_downloaded: download.overall_downloaded, overall_total: download.overall_total } }));
-                } else if (sp.downloaded > 0) {
-                  window.dispatchEvent(new CustomEvent('ws_message', { detail: { type: 'download_progress', species: sp.name, species_idx: i, downloaded: sp.downloaded, total: sp.total, species_pct: sp.pct, overall_pct: download.overall_pct, overall_downloaded: download.overall_downloaded, overall_total: download.overall_total } }));
-                }
-              });
-              if (download.status !== 'idle') {
-                window.dispatchEvent(new CustomEvent('ws_message', { detail: { type: 'download_status', status: download.status } }));
-              }
-            }
-          })
-          .catch(() => {});
-
-        function connect() {
-          const ws = new WebSocket(WS_URL);
-          wsRef.current = ws;
-          ws.onopen  = () => setConnected(true);
-          ws.onclose = () => { setConnected(false); setTimeout(connect, 2000); };
-          ws.onerror = () => ws.close();
-          ws.onmessage = ({ data }) => {
-            try {
-              window.dispatchEvent(new CustomEvent('ws_message', { detail: JSON.parse(data) }));
-            } catch {}
+        let ws, timer, closed = false;
+        const connect = () => {
+          ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+          ws.onopen = () => {
+            setConnected(true);
+            // On every connection, so a restarted server never leaves old numbers on screen
+            fetch('/status').then(r => r.json()).then(s => dispatch({ ...s, type: 'status' })).catch(() => {});
           };
-        }
+          ws.onmessage = ({ data }) => { const d = JSON.parse(data); trackPace(d); dispatch(d); };
+          ws.onclose = () => { if (closed) return; setConnected(false); timer = setTimeout(connect, 2000); };
+        };
         connect();
-        return () => wsRef.current?.close();
+        return () => { closed = true; clearTimeout(timer); ws.close(); };
       }, []);
 
       return (
-        <div className="min-h-screen p-6 max-w-6xl mx-auto flex flex-col gap-8">
-          {/* Header */}
-          <header className="flex items-center justify-between">
-            <div>
-              <h1 className="text-3xl font-extrabold tracking-tight">
-                Nati<span className="text-violet-400">Dex</span>
-              </h1>
-              <p className="text-sm text-slate-500 mt-0.5">Species Classifier · Training Dashboard</p>
-            </div>
-            <div className={`flex items-center gap-2.5 text-xs px-4 py-2 rounded-full border font-medium ${
-              connected
-                ? 'border-emerald-500/30 text-emerald-400 bg-emerald-950/30'
-                : 'border-red-500/30 text-red-400 bg-red-950/30'
-            }`}>
-              <span className={`w-2 h-2 rounded-full ${connected ? 'bg-emerald-400 pulse' : 'bg-red-500'}`} />
-              {connected ? 'Connected' : 'Reconnecting…'}
-            </div>
+        <>
+          <header className="top">
+            <h1 className="brand">NatiDex</h1>
+            <nav className="seg" aria-label="Pages">
+              {[['dashboard', 'Dashboard'], ['pi', 'Raspberry Pi']].map(([id, name]) => (
+                <button key={id} aria-pressed={page === id} onClick={() => setPage(id)}>{name}</button>
+              ))}
+            </nav>
+            <span role="status" className={`link ${connected === false ? 'lost' : ''}`}>
+              {connected === null ? 'Connecting' : connected ? 'Connected' : 'Server not running, retrying'}
+            </span>
           </header>
-
-          {/* Panels */}
-          <main className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <TrainingPanel connected={connected} />
-            <DownloadPanel connected={connected} />
+          <main className="page" hidden={page !== 'dashboard'}>
+            <DownloadPanel state={state.download} wiki={state.wiki} connected={connected}
+              dataDir={downloadDir} setDataDir={setDownloadDir} />
+            <TrainPanel state={state.train} batch={state.batch} connected={connected}
+              dataDir={trainDir} setDataDir={setTrainDir} downloadDir={downloadDir} />
+            <IdentifyPanel />
           </main>
-
-          {/* Inference */}
-          <InferencePanel />
-
-          <footer className="text-center text-slate-700 text-xs pb-2">
-            NatiDex · MobileNetV2 + iNaturalist
-          </footer>
-        </div>
+          <PiPage hidden={page !== 'pi'} />
+        </>
       );
     }
 

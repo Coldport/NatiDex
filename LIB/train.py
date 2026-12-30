@@ -1,4 +1,7 @@
+import copy
 import json
+import math
+import os
 import subprocess
 import threading
 
@@ -9,6 +12,8 @@ import torchvision
 import torchvision.transforms as T
 from torch.utils.data import DataLoader, Subset
 from torchvision.datasets import ImageFolder
+
+from LIB import fast_loader
 
 
 class _SafeSubset(torch.utils.data.Dataset):
@@ -35,7 +40,41 @@ def _safe_collate(batch):
 torch.backends.cudnn.benchmark = True   # optimise kernels for fixed input size
 torch.backends.cuda.matmul.allow_tf32 = True  # TF32 matmul (Ampere/Blackwell)
 torch.backends.cudnn.allow_tf32       = True  # TF32 convolutions
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def _pick_device() -> torch.device:
+    if torch.cuda.is_available():          # NVIDIA, and AMD with a ROCm build of PyTorch
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():  # Apple silicon
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+device = _pick_device()
+
+
+def device_name() -> str:
+    if device.type == "cuda":
+        return torch.cuda.get_device_name(0)
+    if device.type == "mps":
+        try:
+            chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"],
+                                  capture_output=True, text=True, timeout=3).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            chip = ""
+        return f"{chip or 'Apple'} GPU"
+    return "CPU"
+
+
+def _max_batch() -> int:
+    if device.type == "cuda":
+        return 256
+    if device.type == "mps":
+        # Mac memory is shared with the system, and going over it swaps to disk and
+        # stalls. Fine-tuning at batch 32 needs about 6 GB; 64 swapped on an 18 GB Mac.
+        usable = torch.mps.recommended_max_memory() / 1e9
+        return 64 if usable >= 28 else 32 if usable >= 10 else 16
+    return 32
 
 # Input resolution — EfficientNet-B4 was trained at 380; 320 is a good
 # balance between accuracy and VRAM / throughput.
@@ -152,8 +191,10 @@ def _run_epoch(model, loader, criterion, optimizer, scaler, use_amp, amp_dtype,
     update_every  = max(1, total_batches // 50)  # ~50 UI updates per epoch
     model.train(is_train)
 
-    total_loss = 0.0
-    correct    = 0
+    # Summed on the GPU and read back only for UI updates: reading after every batch
+    # makes the CPU wait for the GPU each time.
+    total_loss = torch.zeros((), device=device)
+    correct    = torch.zeros((), device=device, dtype=torch.int64)
     total      = 0
 
     for batch_idx, batch in enumerate(loader):
@@ -189,8 +230,8 @@ def _run_epoch(model, loader, criterion, optimizer, scaler, use_amp, amp_dtype,
             peak = torch.cuda.max_memory_allocated() // (1024 ** 2)
             print(f"[NatiDex] VRAM reserved={used}MB  peak_allocated={peak}MB")
 
-        total_loss += loss.item() * labels.size(0)
-        correct    += out.argmax(1).eq(labels).sum().item()
+        total_loss += loss.detach().float() * labels.size(0)
+        correct    += out.argmax(1).eq(labels).sum()
         total      += labels.size(0)
 
         if batch_idx % update_every == 0 or batch_idx == total_batches - 1:
@@ -201,19 +242,19 @@ def _run_epoch(model, loader, criterion, optimizer, scaler, use_amp, amp_dtype,
                 "batch":         batch_idx + 1,
                 "total_batches": total_batches,
                 "is_train":      is_train,
-                "running_loss":  round(total_loss / total, 4) if total else 0,
-                "running_acc":   round(correct    / total, 4) if total else 0,
+                "running_loss":  round(total_loss.item() / total, 4) if total else 0,
+                "running_acc":   round(correct.item() / total, 4) if total else 0,
             })
 
     if total == 0:
         return 0.0, 0.0
-    return total_loss / total, correct / total
+    return total_loss.item() / total, correct.item() / total
 
 
 # ── One training phase with early stopping + cosine LR ──────────────
 
 def _phase(on_update, model, train_loader, val_loader, criterion, optimizer,
-           scheduler, pause_event, stop_event, phase, max_epochs, num_classes):
+           scheduler, pause_event, stop_event, phase, max_epochs, num_classes, classes):
 
     use_amp   = device.type == "cuda"
     amp_dtype = torch.bfloat16 if use_amp else None  # BF16 is native+faster on Blackwell
@@ -260,8 +301,12 @@ def _phase(on_update, model, train_loader, val_loader, criterion, optimizer,
             # unwrap compiled model for portable state dict
             raw = getattr(model, "_orig_mod", model)
             best_state = {k: v.cpu().clone() for k, v in raw.state_dict().items()}
-            torch.save({"state_dict": best_state, "num_classes": num_classes},
+            torch.save({"state_dict": best_state, "num_classes": num_classes, "classes": classes},
                        "best_model.pth")
+            # Written only with a model: at the start of training it would leave the
+            # previous model with the wrong names if the run was then stopped.
+            with open("class_labels.json", "w") as f:
+                json.dump({str(i): name for i, name in enumerate(classes)}, f)
 
         # ── Early stopping ────────────────────────────────────────────
         if improved:
@@ -299,9 +344,10 @@ def _train(on_update, data_dir, pause_event, stop_event):
         T.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
     ])
 
-    # Load dataset twice (different transforms), split with the same indices
+    # Scan the folders once; the validation copy differs only in its transform
     ds_train = ImageFolder(data_dir, transform=train_tf)
-    ds_val   = ImageFolder(data_dir, transform=val_tf)
+    ds_val   = copy.copy(ds_train)
+    ds_val.transform = val_tf
 
     n_total = len(ds_train)
     n_val   = max(1, int(n_total * 0.2))
@@ -311,43 +357,50 @@ def _train(on_update, data_dir, pause_event, stop_event):
 
     use_cuda = device.type == "cuda"
     # VRAM at batch=128 was only 6/16 GB — double again to fill the headroom.
-    nw = 4 if use_cuda else 0
-    BATCH = 256
+    # Macs need workers too: decoding photos on one core can't keep the GPU busy.
+    nw = 4 if use_cuda else min(4, (os.cpu_count() or 2) // 2) if device.type == "mps" else 0
+    # Never larger than the training split, or drop_last would leave no batches.
+    BATCH = min(_max_batch(), n_train)
+    # The learning rates below were tuned at batch 256; smaller batches need smaller steps.
+    lr_scale = math.sqrt(BATCH / 256)
     # pin_memory_device="" tells PyTorch to pin directly to the CUDA device,
     # saving one CPU→GPU memcpy per batch on Windows.
     pin_dev = "cuda" if use_cuda else ""
-    train_loader = DataLoader(
-        _SafeSubset(Subset(ds_train, idx[:n_train])),
-        batch_size=BATCH, shuffle=True, drop_last=True,
-        num_workers=nw, pin_memory=use_cuda, pin_memory_device=pin_dev,
-        persistent_workers=(nw > 0), prefetch_factor=(2 if nw > 0 else None),
-        collate_fn=_safe_collate,
-    )
-    val_loader = DataLoader(
-        _SafeSubset(Subset(ds_val, idx[n_train:])),
-        batch_size=BATCH, shuffle=False, drop_last=True,
-        num_workers=nw, pin_memory=use_cuda, pin_memory_device=pin_dev,
-        persistent_workers=(nw > 0), prefetch_factor=(2 if nw > 0 else None),
-        collate_fn=_safe_collate,
-    )
+    if fast_loader.available():
+        def loader(ids, train):
+            return fast_loader.FastLoader([ds_train.samples[i] for i in ids], BATCH, IMG_SIZE,
+                                          [0.485, 0.456, 0.406], [0.229, 0.224, 0.225],
+                                          train=train, pin_memory=use_cuda)
+        train_loader, val_loader = loader(idx[:n_train], True), loader(idx[n_train:], False)
+        nw = f"{train_loader.threads} C++ threads"
+    else:
+        train_loader = DataLoader(
+            _SafeSubset(Subset(ds_train, idx[:n_train])),
+            batch_size=BATCH, shuffle=True, drop_last=True,
+            num_workers=nw, pin_memory=use_cuda, pin_memory_device=pin_dev,
+            persistent_workers=(nw > 0), prefetch_factor=(2 if nw > 0 else None),
+            collate_fn=_safe_collate,
+        )
+        val_loader = DataLoader(
+            _SafeSubset(Subset(ds_val, idx[n_train:])),
+            batch_size=BATCH, shuffle=False, drop_last=False,
+            num_workers=nw, pin_memory=use_cuda, pin_memory_device=pin_dev,
+            persistent_workers=(nw > 0), prefetch_factor=(2 if nw > 0 else None),
+            collate_fn=_safe_collate,
+        )
 
     num_classes = len(ds_train.classes)
-    device_name = torch.cuda.get_device_name(0) if use_cuda else "CPU"
+    dev_name    = device_name()
     vram_total  = torch.cuda.get_device_properties(0).total_memory // (1024**2) if use_cuda else 0
-    print(f"[NatiDex] device={device}  gpu={device_name}  vram={vram_total}MB  "
+    print(f"[NatiDex] device={device}  gpu={dev_name}  vram={vram_total}MB  "
           f"classes={num_classes}  train={n_train}  val={n_val}  "
           f"batch={BATCH}  workers={nw}")
     on_update({"type": "train_info", "num_classes": num_classes,
-               "device": device.type.upper(), "device_name": device_name})
+               "device": device.type.upper(), "device_name": dev_name})
 
     # Start hardware monitor
     hw_stop = threading.Event()
     threading.Thread(target=_hw_monitor, args=(on_update, hw_stop), daemon=True).start()
-
-    # Save index → class name mapping for inference
-    idx_to_class = {str(v): k for k, v in ds_train.class_to_idx.items()}
-    with open("class_labels.json", "w") as f:
-        json.dump(idx_to_class, f)
 
     model     = _build_model(num_classes)
     # Label smoothing regularises the deep head and reduces overconfidence
@@ -360,7 +413,7 @@ def _train(on_update, data_dir, pause_event, stop_event):
 
     optimizer = torch.optim.AdamW(
         filter(lambda p: p.requires_grad, model.parameters()),
-        lr=9e-3, weight_decay=1e-4
+        lr=9e-3 * lr_scale, weight_decay=1e-4, fused=device.type == "cuda"
     )
     scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(
         optimizer, T_0=20, T_mult=2, eta_min=1e-5
@@ -369,7 +422,7 @@ def _train(on_update, data_dir, pause_event, stop_event):
     on_update({"type": "train_status", "status": "training", "phase": 1})
     _phase(on_update, model, train_loader, val_loader, criterion, optimizer,
            scheduler, pause_event, stop_event, phase=1, max_epochs=200,
-           num_classes=num_classes)
+           num_classes=num_classes, classes=ds_train.classes)
 
     if stop_event.is_set():
         hw_stop.set()
@@ -387,7 +440,7 @@ def _train(on_update, data_dir, pause_event, stop_event):
 
     optimizer = torch.optim.AdamW(
         filter(lambda p: p.requires_grad, model.parameters()),
-        lr=1e-4, weight_decay=1e-4
+        lr=1e-4 * lr_scale, weight_decay=1e-4, fused=device.type == "cuda"
     )
     scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(
         optimizer, T_0=10, T_mult=2, eta_min=1e-7
@@ -396,7 +449,7 @@ def _train(on_update, data_dir, pause_event, stop_event):
     on_update({"type": "train_status", "status": "training", "phase": 2})
     _phase(on_update, model, train_loader, val_loader, criterion, optimizer,
            scheduler, pause_event, stop_event, phase=2, max_epochs=60,
-           num_classes=num_classes)
+           num_classes=num_classes, classes=ds_train.classes)
 
     hw_stop.set()  # stop hardware monitor
 
@@ -404,6 +457,7 @@ def _train(on_update, data_dir, pause_event, stop_event):
         on_update({"type": "train_status", "status": "stopped"})
     else:
         raw = getattr(model, "_orig_mod", model)
-        torch.save({"state_dict": raw.state_dict(), "num_classes": num_classes},
+        torch.save({"state_dict": raw.state_dict(), "num_classes": num_classes,
+                    "classes": ds_train.classes},
                    "species_model.pth")
         on_update({"type": "train_status", "status": "done"})
