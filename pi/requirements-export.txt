@@ -1,0 +1,4 @@
+# Needed on the training PC, on top of the main requirements.txt, to export models.
+onnx>=1.16
+onnxruntime>=1.18
+onnxscript>=0.1

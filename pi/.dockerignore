@@ -1,0 +1,5 @@
+**
+!app
+!build.py
+app/target
+**/._*
